@@ -107,6 +107,10 @@ def existing_namespaces():
 
 def down():
     for n in existing_namespaces():
+        # Deleting a namespace does not stop processes inside it (e.g. iperf3).
+        pids = sh("ip", "netns", "pids", n, capture=True).split()
+        if pids:
+            sh("kill", *pids, check=False)
         sh("ip", "netns", "del", n)
 
 
