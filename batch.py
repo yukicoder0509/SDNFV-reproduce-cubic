@@ -42,6 +42,8 @@ def settings(path, only=None):
                     "--dur", str(get("dur")), "--reps", str(get("reps"))]
             if e.get("start"):
                 argv += ["--start", ",".join(str(s) for s in e["start"])]
+            if get("bg"):
+                argv += ["--bg", str(get("bg"))]
             out.append(run.parse_args(argv))
     return out
 

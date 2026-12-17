@@ -91,10 +91,17 @@ every run, so you never load it by hand.
 | `--rtt` | base round-trip time, ms | required |
 | `--buf` | bottleneck queue, × BDP | 1 |
 | `--dur` | run length, s | required |
+| `--bg` | background traffic as a fraction of `--bw`, e.g. `0.15` | 0 |
 | `--reps` | repetitions | 3 |
 
 Flow *i* goes h1 → h3 for even *i* and h2 → h4 for odd *i*. A repetition that already
 has a `DONE` file is skipped, so rerunning the same command only runs what is missing.
+
+`--bg` adds short TCP flows for the whole run (`bgtraffic.py`): random arrival times,
+heavy-tailed sizes (mean about 80 KB, at most 10 MB), half h1 → h3 and half h2 → h4,
+averaging the given share of the bottleneck. They use port 6000, so the probe ignores
+them. The delivered rate is in `summary.json` (`bg_mbps`) and `metrics.csv`; `utilization`
+counts only the measured flows.
 
 ### The whole experiment list
 
@@ -207,6 +214,7 @@ Unit tests for the metrics: `.venv/bin/python -m pytest tests`.
 |---|---|
 | `setup.sh`, `check_env.sh` | VM setup and environment checks |
 | `topo.py`, `check_topo.py` | dumbbell topology and its checks |
+| `bgtraffic.py` | background traffic (short TCP flows) |
 | `probe.py`, `check_probe.py` | cwnd recording via `tcp_probe` and its checks |
 | `traffic.py` | iperf3 helpers |
 | `run.py` | one setting, with repetitions |

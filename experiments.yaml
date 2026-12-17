@@ -33,6 +33,14 @@ experiments:
     rtt: [246]
     dur: 600
 
+  - id: R3-P-bg         # R3-P plus ~15% background traffic (short TCP flows)
+    profile: P
+    algos: ["cubic,cubic"]
+    start: [0, 130]
+    rtt: [246]
+    dur: 600
+    bg: 0.15
+
   # --- 2. H1: utilization with shallow buffers ------------------------------
   - id: E1-P
     profile: P

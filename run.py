@@ -11,6 +11,8 @@ Algorithms are logical names; the profile picks the kernel module and parameters
 
 Flow i goes h1 -> h3 (even i) or h2 -> h4 (odd i) on port 5201+i, starts at
 --start[i] seconds and runs until --dur, so all flows end together.
+--bg 0.15 adds background traffic averaging 15% of --bw for the whole run: short TCP
+flows (bgtraffic.py), half h1 -> h3 and half h2 -> h4, using the default cubic.
 
 Output: results/<exp>/<setting>/rep<n>/
     config.json    every parameter, kernel, CPU, module parameters, host sysctls
@@ -41,6 +43,8 @@ import traffic
 REPO = os.path.dirname(os.path.abspath(__file__))
 KMOD_REF = os.path.join(REPO, "kmod", "cubic_ref")
 BASE_PORT = 5201
+BG_PORT = 6000                      # outside the probe's port range
+BGTRAFFIC = os.path.join(REPO, "bgtraffic.py")
 
 PROFILES = {
     "P": {"cubic": "cubic_ref", "module": "tcp_cubic_ref", "beta": 819, "hystart": 0},
@@ -181,9 +185,17 @@ def run_rep(a, rep_dir):
         "core_mem_max": {k: int(open(f"/proc/sys/net/core/{k}").read()) for k in
                          ("rmem_max", "wmem_max")},
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        # Background traffic: short TCP flows h1->h3 and h2->h4 (bgtraffic.py).
+        "bg_fraction": a.bg, "bg_mbps_target": a.bg * a.bw,
     }
 
     servers = [traffic.server(f["dst"], f["port"]) for f in flows]
+    bg_clients = []
+    if a.bg:
+        for h in topo.RECEIVERS:
+            servers.append(traffic.popen_ns(h, sys.executable, BGTRAFFIC, "server",
+                                            "--port", str(BG_PORT)))
+        time.sleep(0.5)
     tc_before = topo.qdisc_stats()
     cpu = CpuSampler()
     clients, ss_out, timers = [None] * len(flows), [], []
@@ -195,6 +207,11 @@ def run_rep(a, rep_dir):
                      [f["port"] for f in flows]) as pr:
         cpu.start()
         t0 = time.monotonic()
+        for i, (src, dst) in enumerate(zip(topo.SENDERS, topo.RECEIVERS)) if a.bg else []:
+            bg_clients.append(traffic.popen_ns(
+                src, sys.executable, BGTRAFFIC, "client", "--dst", topo.host_ip(dst),
+                "--port", str(BG_PORT), "--mbps", str(a.bg * a.bw / 2), "--dur", str(a.dur),
+                "--seed", str(1000 * config["rep"] + i)))
         for f in sorted(flows, key=lambda f: f["start_s"]):
             time.sleep(max(0.0, t0 + f["start_s"] - time.monotonic()))
             f["launched_s"] = round(time.monotonic() - t0, 3)
@@ -209,8 +226,9 @@ def run_rep(a, rep_dir):
         results = [traffic.result(c, timeout=a.dur + 60) for c in clients]
         for t in timers:
             t.join()
+        bg_stats = [json.loads(c.communicate(timeout=60)[0]) for c in bg_clients]
     cpu.stop()
-    for s in servers:
+    for s in servers[:len(flows)]:          # bg servers run until topo.down()
         s.wait(timeout=10)
     tc_after = topo.qdisc_stats()
     counters = {h: nstat(h) for h in topo.SENDERS}
@@ -254,6 +272,8 @@ def run_rep(a, rep_dir):
         "netem_drops": tc_after["netem"]["drops"] - tc_before["netem"]["drops"],
         "steal_pct_mean": round(sum(steal) / len(steal), 2) if steal else None,
         "steal_pct_max": max(steal) if steal else None,
+        "bg": bg_stats,
+        "bg_mbps": round(sum(b["mbps"] for b in bg_stats), 2),
     }
     summary["checks"] = {
         "no_lost_events": pr.stats["lost_events"] == 0,
@@ -272,6 +292,8 @@ def setting_name(a):
     name = f"{'+'.join(a.algos)}_bw{a.bw:g}_rtt{a.rtt:g}_buf{a.buf:g}_dur{a.dur}"
     if any(a.start):
         name += "_start" + "-".join(f"{s:g}" for s in a.start)
+    if a.bg:
+        name += f"_bg{a.bg:g}"
     return f"{name}_{a.profile}"
 
 
@@ -289,6 +311,8 @@ def parse_args(argv=None):
     ap.add_argument("--dur", type=int, required=True, help="seconds")
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--profile", choices=PROFILES, required=True)
+    ap.add_argument("--bg", type=float, default=0.0,
+                    help="background traffic as a fraction of --bw, e.g. 0.15 (default 0)")
     ap.add_argument("--out", default=os.path.join(REPO, "results"))
     a = ap.parse_args(argv)
     a.start = a.start or [0.0] * len(a.algos)

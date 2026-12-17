@@ -91,6 +91,9 @@ def rep_metrics(rep, warmup_s=WARMUP_S):
         # Convergence: same algorithm, and a flow that joins later.
         "convergence_s": (convergence_time(tput, rep.last_join)
                           if same_algo and late_join else np.nan),
+        # Background traffic (Mbit/s over the whole run; 0 if none). utilization above
+        # counts only the measured flows.
+        "bg_mbps": rep.summary.get("bg_mbps", 0.0),
         "steal_pct_max": rep.summary.get("steal_pct_max"),
         "checks_ok": all(rep.summary["checks"].values()),
     }
