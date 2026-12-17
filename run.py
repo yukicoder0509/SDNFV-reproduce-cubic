@@ -200,8 +200,12 @@ def run_rep(a, rep_dir):
             f["launched_s"] = round(time.monotonic() - t0, 3)
             clients[f["flow"]] = traffic.client(f["src"], f["dst"], f["port"],
                                                 a.dur - f["start_s"], f["kernel_cc"])
-            timers.append(threading.Timer(1.0, sample_ss, [f["src"]]))
-            timers[-1].start()
+            # The data socket opens several RTTs after launch (iperf3's control
+            # exchange first; ~1.8 s at 246 ms RTT), so look more than once.
+            for delay in (2.0, 5.0, 15.0):
+                if f["start_s"] + delay < a.dur - 1:
+                    timers.append(threading.Timer(delay, sample_ss, [f["src"]]))
+                    timers[-1].start()
         results = [traffic.result(c, timeout=a.dur + 60) for c in clients]
         for t in timers:
             t.join()
