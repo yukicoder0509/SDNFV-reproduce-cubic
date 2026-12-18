@@ -50,9 +50,30 @@ def test_convergence_time_found():
     assert c == pytest.approx(0.9 * 60, abs=1)
 
 
+def test_convergence_ignores_brief_crossing():
+    # Equal shares for 15 s at t=20, apart again, then equal for good from t=100.
+    t = np.arange(200.0)
+    eq = ((t >= 20) & (t < 35)) | (t >= 100)
+    tp = pd.DataFrame({0: np.where(eq, 200, 300), 1: np.where(eq, 200, 100)}, index=t)
+    assert m.convergence_time(tp, 0, window_s=1, hold_s=1) == 20
+    assert m.convergence_time(tp, 0, window_s=1, hold_s=30) == 100
+
+
+def test_convergence_too_late_to_hold_is_never():
+    t = np.arange(100.0)
+    eq = t >= 80                                  # only 20 s left
+    tp = pd.DataFrame({0: np.where(eq, 200, 300), 1: np.where(eq, 200, 100)}, index=t)
+    assert np.isnan(m.convergence_time(tp, 0, window_s=1, hold_s=30))
+
+
 def test_convergence_never():
     t = pd.DataFrame({0: [300.0] * 100, 1: [100.0] * 100}, index=np.arange(100.0))
     assert np.isnan(m.convergence_time(t, join_t=0))
+
+
+def test_startup_counts_only_first_seconds():
+    iv = [{"end": s + 1.0, "bytes": 1.25e6, "retransmits": 2} for s in range(30)]
+    assert m.startup(iv) == (pytest.approx(10.0), 20)
 
 
 # ---- loss cuts, CI ----------------------------------------------------------

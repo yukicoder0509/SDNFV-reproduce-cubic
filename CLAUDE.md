@@ -1,0 +1,25 @@
+# CUBIC reproduction
+
+README.md explains the harness and how to run it.
+
+## Keep the experiment status up to date
+
+The Google Doc linked in README.md has two tabs:
+
+- **Plan**: the design and the experiment list. It has no status column; don't record
+  progress there.
+- **Experiment Record**: the same list with a status column (狀態), plus results and plots.
+
+Whenever an experiment is started, finishes, fails, or is rerun with different settings,
+update the Experiment Record tab in the same session:
+
+1. Get the real state from `.venv/bin/python batch.py status`, not from memory.
+2. Set 狀態 to 未開始, 進行中, 完成 or 有問題, with a short note if only part is done
+   (e.g. fixed β done, adaptive β waiting for the module).
+3. Update the 最後更新 date above the table.
+4. When results are ready, run `.venv/bin/python analyze.py`, then update the numbers and
+   plots in the results section.
+5. Add a row for any experiment that is not in the plan, marked 計畫外新增.
+
+Write the doc in Traditional Chinese, like the rest of it. Read the tab again before
+editing: teammates edit it too.

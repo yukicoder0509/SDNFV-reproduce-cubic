@@ -7,11 +7,13 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .load import flow_grid, throughput
+from .load import flow_grid, iperf_intervals, throughput
 
 WARMUP_S = 10.0       # excluded after the last flow joins
+STARTUP_S = 10.0      # start-up metrics: each flow's first seconds (HyStart's effect)
 CONV_WINDOW_S = 10.0  # convergence: moving average of per-second throughput
 CONV_TOL = 0.10       # convergence: every flow within +-10% of the fair share
+CONV_HOLD_S = 30.0    # convergence: and staying there this long (no brief crossings)
 
 
 # ---- pure functions (tested in tests/test_metrics.py) ----------------------
@@ -35,20 +37,33 @@ def ratio_to_reno(flow_means, algos):
     return np.mean(other) / np.mean(reno)
 
 
-def convergence_time(tput, join_t, window_s=CONV_WINDOW_S, tol=CONV_TOL):
+def convergence_time(tput, join_t, window_s=CONV_WINDOW_S, tol=CONV_TOL,
+                     hold_s=CONV_HOLD_S):
     """Seconds after join_t until every flow's moving-average throughput is within
-    +-tol of the fair share (the flows' mean). NaN if that never happens.
+    +-tol of the fair share (the flows' mean) and stays there for hold_s. NaN if that
+    never happens before the run ends.
 
     tput: per-second Mbit/s, index = time (s), column per flow.
     """
-    w = int(round(window_s / (tput.index[1] - tput.index[0])))
+    bin_s = tput.index[1] - tput.index[0]
+    w = int(round(window_s / bin_s))
+    h = max(1, int(round(hold_s / bin_s)))
     avg = tput[tput.index >= join_t].rolling(w).mean().dropna()
     fair = avg.mean(axis=1)
     ok = (avg.sub(fair, axis=0).abs().div(fair, axis=0) <= tol).all(axis=1)
-    if not ok.any():
+    held = ok.astype(int).rolling(h).sum() == h      # True at the end of a held stretch
+    if not held.any():
         return np.nan
-    # A window ending at t covers [t - window + 1, t]: converged at its start.
-    return float(ok.idxmax() - (w - 1) - join_t)
+    # The stretch began h-1 bins earlier, and its first moving-average window
+    # began w-1 bins before that.
+    return float(held.idxmax() - (h - 1 + w - 1) * bin_s - join_t)
+
+
+def startup(intervals, secs=STARTUP_S):
+    """(mean Mbit/s, retransmitted packets) in a flow's first secs seconds."""
+    first = [i for i in intervals if i["end"] <= secs + 0.5]
+    mbps = sum(i["bytes"] for i in first) * 8 / first[-1]["end"] / 1e6
+    return mbps, sum(i["retransmits"] for i in first)
 
 
 def loss_cuts(ssthresh):
@@ -100,11 +115,16 @@ def rep_metrics(rep, warmup_s=WARMUP_S):
     for f, m in zip(rep.flows, means):
         g = flow_grid(rep, f["flow"])
         row[f"flow{f['flow']}_mbps"] = m
+        mbps, retrans = startup(iperf_intervals(rep, f["flow"]))
+        row[f"flow{f['flow']}_first10_mbps"] = mbps
+        row[f"flow{f['flow']}_first10_retrans"] = retrans
         row[f"flow{f['flow']}_loss_cuts"] = loss_cuts(g.ssthresh)
     return row
 
 
-METRICS = ["utilization", "jain", "ratio_to_reno", "convergence_s"]
+METRICS = ["utilization", "jain", "ratio_to_reno", "convergence_s",
+           "flow0_first10_mbps", "flow0_first10_retrans",
+           "flow1_first10_mbps", "flow1_first10_retrans"]
 
 
 def summarize(per_rep):

@@ -46,7 +46,7 @@ def write_markdown(summary, path):
     lines.append("\nMean ± 95% CI half-width across repetitions. Window: from the last flow's "
                  f"join + {metrics.WARMUP_S:g} s to the end. Convergence: every flow's "
                  f"{metrics.CONV_WINDOW_S:g} s moving average within ±{100 * metrics.CONV_TOL:g}% "
-                 "of the fair share.")
+                 f"of the fair share, held for {metrics.CONV_HOLD_S:g} s.")
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
 

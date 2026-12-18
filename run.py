@@ -7,7 +7,8 @@
 Algorithms are logical names; the profile picks the kernel module and parameters:
     profile P (paper):  cubic -> cubic_ref, reloaded with beta=819 hystart=0
     profile M (modern): cubic -> built-in cubic, beta=717 hystart=1 (Linux defaults)
-    reno -> reno in both (SACK is on in every host).
+    profile M-nohs:     cubic -> cubic_ref, reloaded with beta=717 hystart=0
+    reno -> reno in all (SACK is on in every host).
 
 Flow i goes h1 -> h3 (even i) or h2 -> h4 (odd i) on port 5201+i, starts at
 --start[i] seconds and runs until --dur, so all flows end together.
@@ -49,6 +50,8 @@ BGTRAFFIC = os.path.join(REPO, "bgtraffic.py")
 PROFILES = {
     "P": {"cubic": "cubic_ref", "module": "tcp_cubic_ref", "beta": 819, "hystart": 0},
     "M": {"cubic": "cubic", "module": "tcp_cubic", "beta": 717, "hystart": 1},
+    # M with only HyStart changed, for the HyStart on/off comparison (E4-M-fixed).
+    "M-nohs": {"cubic": "cubic_ref", "module": "tcp_cubic_ref", "beta": 717, "hystart": 0},
 }
 
 

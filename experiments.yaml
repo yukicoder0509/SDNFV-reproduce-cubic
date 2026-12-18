@@ -76,14 +76,14 @@ experiments:
     start: [0, 30]
     rtt: [82, 246]
     buf: [0.25, 1.0]
-    dur: 300
+    dur: 600            # 300 s was too short: 5 of 12 E3-P repeats never converged
   - id: E3-M
     profile: M
     algos: ["cubic,cubic", "adapt,adapt"]
     start: [0, 30]
     rtt: [82, 246]
     buf: [0.25, 1.0]
-    dur: 300
+    dur: 600            # 300 s was too short: 5 of 12 E3-P repeats never converged
 
   # --- 5. Fig. 6 numbers, and the modern-profile references -----------------
   - id: R4-P            # Fig. 6: 4 CUBIC + 4 Reno
@@ -113,6 +113,14 @@ experiments:
     profile: M
     algos: ["cubic,cubic,cubic,cubic,reno,reno,reno,reno"]
     rtt: [40]
+    dur: 600
+
+  - id: E4-M-fixed      # HyStart off at fixed beta 0.3; E3-M (cubic) is the HyStart-on side
+    profile: M-nohs
+    algos: ["cubic,cubic"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [0.25, 1.0]
     dur: 600
 
   # --- 6. E4-M (adaptive beta x HyStart) needs the adapt module's own

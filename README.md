@@ -2,6 +2,12 @@
 ## The implementation and experiment plan
 Google Doc: https://docs.google.com/document/d/1qzUq6EarCo9JsCpOwUituPT6sMzrGZRRIhfoZzug-4k/edit?tab=t.0#heading=h.2hae3gvmuh4e
 
+The doc has two tabs:
+
+- **Plan**: what we run and why (goals, hypotheses, experiment list, implementation plan).
+- **Experiment Record**: the same experiment list with a status column, plus results and
+  plots. Update this tab, not Plan, when an experiment starts, finishes or has a problem.
+
 ## The original paper to reproduce
 PDF: https://www.cs.princeton.edu/courses/archive/fall16/cos561/papers/Cubic08.pdf
 
@@ -62,6 +68,9 @@ pass at 400 Mbit/s.
 
 Algorithm names in commands are logical; the profile decides what they mean:
 
+A third profile, **M-nohs**, is M with HyStart off (`cubic_ref`, `beta=717`), for comparing
+HyStart on and off (`E4-M-fixed` against `E3-M`).
+
 | | Profile **P** (paper, 2008) | Profile **M** (modern Linux) |
 |---|---|---|
 | `cubic` | `cubic_ref` module, β = 0.2 (`beta=819`), HyStart off | built-in `cubic`, β ≈ 0.3 (`beta=717`), HyStart on |
@@ -84,7 +93,7 @@ every run, so you never load it by hand.
 | Option | Meaning | Default |
 |---|---|---|
 | `--exp` | experiment ID; first folder level under `results/` | `adhoc` |
-| `--profile` | `P` or `M` | required |
+| `--profile` | `P`, `M` or `M-nohs` | required |
 | `--algos` | one algorithm per flow, comma-separated | required |
 | `--start` | start time of each flow in seconds; all flows end at `--dur` | all 0 |
 | `--bw` | bottleneck, Mbit/s | 400 |
@@ -192,7 +201,11 @@ Metric definitions:
 - **Jain's index:** only for flows of the same algorithm.
 - **Ratio to Reno:** mean throughput of the non-Reno flows ÷ mean of the Reno flows.
 - **Convergence time:** seconds after the late flow joins until every flow's 10 s moving
-  average is within ±10% of the fair share. "–" means it never happened.
+  average is within ±10% of the fair share and stays there for 30 s. "–" means it never
+  happened; the mean in `summary.md` then covers only the repetitions that converged.
+
+- **Start-up:** throughput and retransmitted packets in each flow's first 10 s, in
+  `metrics.csv` and `summary.csv` (`flow<i>_first10_*`). This is where HyStart acts.
 
 Unit tests for the metrics: `.venv/bin/python -m pytest tests`.
 

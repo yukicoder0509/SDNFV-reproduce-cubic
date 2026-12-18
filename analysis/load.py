@@ -41,6 +41,12 @@ def load_rep(rep_dir):
                pd.read_csv(os.path.join(rep_dir, "cpu.csv")), j("summary.json"))
 
 
+def iperf_intervals(rep, flow):
+    """iperf3's per-second records of one flow (times are from that flow's start)."""
+    with open(os.path.join(rep.dir, f"iperf_{flow}.json")) as f:
+        return [i["sum"] for i in json.load(f)["intervals"]]
+
+
 def find_reps(results_dir):
     """Every finished repetition under results_dir (has DONE), sorted."""
     return sorted(os.path.dirname(p) for p in
