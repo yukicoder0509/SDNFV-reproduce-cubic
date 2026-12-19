@@ -31,9 +31,9 @@ def fmt(mean, hw, digits):
 
 
 def write_markdown(summary, path):
-    lines = ["| exp | algos | RTT ms | buf ×BDP | reps | utilization | Jain | ratio to Reno "
+    lines = ["| exp | algos | RTT ms | buf ×BDP | reps | utilization | Jain | Jain (non-Reno) | ratio to Reno "
              "| convergence s | checks |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for _, r in summary.iterrows():
         conv = fmt(r.convergence_s, r.convergence_s_ci95, 0)
         if conv != "–" and r.converged_reps < r.reps:
@@ -41,7 +41,9 @@ def write_markdown(summary, path):
         lines.append(
             f"| {r.exp} | {r.algos} | {r.rtt_ms:g} | {r.buf_bdp:g} | {r.reps} "
             f"| {fmt(100 * r.utilization, 100 * r.utilization_ci95, 1)}% "
-            f"| {fmt(r.jain, r.jain_ci95, 3)} | {fmt(r.ratio_to_reno, r.ratio_to_reno_ci95, 2)} "
+            f"| {fmt(r.jain, r.jain_ci95, 3)} "
+            f"| {fmt(r.jain_non_reno, r.jain_non_reno_ci95, 3)} "
+            f"| {fmt(r.ratio_to_reno, r.ratio_to_reno_ci95, 2)} "
             f"| {conv} | {'ok' if r.all_checks_ok else 'FAILED'} |")
     lines.append("\nMean ± 95% CI half-width across repetitions. Window: from the last flow's "
                  f"join + {metrics.WARMUP_S:g} s to the end. Convergence: every flow's "

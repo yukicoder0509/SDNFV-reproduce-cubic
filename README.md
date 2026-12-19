@@ -86,7 +86,7 @@ every run, so you never load it by hand.
 ### One setting
 
 ```
-.venv/bin/python run.py --exp R2-P --profile P --algos cubic,reno --start 0,130 \
+.venv/bin/python run.py --exp R2-P --profile P --algos reno,cubic --start 0,130 \
     --rtt 82 --dur 600 --reps 3
 ```
 
@@ -100,17 +100,19 @@ every run, so you never load it by hand.
 | `--rtt` | base round-trip time, ms | required |
 | `--buf` | bottleneck queue, × BDP | 1 |
 | `--dur` | run length, s | required |
-| `--bg` | background traffic as a fraction of `--bw`, e.g. `0.15` | 0 |
+| `--bg` | background traffic in each direction, as a fraction of `--bw`, e.g. `0.15` | 0 |
 | `--reps` | repetitions | 3 |
 
 Flow *i* goes h1 → h3 for even *i* and h2 → h4 for odd *i*. A repetition that already
 has a `DONE` file is skipped, so rerunning the same command only runs what is missing.
 
 `--bg` adds short TCP flows for the whole run (`bgtraffic.py`): random arrival times,
-heavy-tailed sizes (mean about 80 KB, at most 10 MB), half h1 → h3 and half h2 → h4,
-averaging the given share of the bottleneck. They use port 6000, so the probe ignores
-them. The delivered rate is in `summary.json` (`bg_mbps`) and `metrics.csv`; `utilization`
-counts only the measured flows.
+heavy-tailed sizes (mean about 80 KB, at most 10 MB), between h1 and h3 and between h2
+and h4, averaging the given share of the bottleneck in each direction. They use port
+6000, so the probe ignores them. The reverse flows share the ACK path, which has the RTT
+delay but no rate limit. The delivered rates are in `summary.json` and `metrics.csv`
+(`bg_mbps` through the bottleneck, `bg_reverse_mbps` the other way); `utilization` counts
+only the measured flows.
 
 ### The whole experiment list
 
@@ -199,6 +201,8 @@ Metric definitions:
 - **Window:** every metric is computed from 10 s after the last flow joins to the end.
 - **Utilization:** total throughput ÷ bottleneck rate.
 - **Jain's index:** only for flows of the same algorithm.
+- **Jain (non-Reno):** Jain's index among the non-Reno flows of a mixed run, e.g. the four
+  CUBIC flows in R4.
 - **Ratio to Reno:** mean throughput of the non-Reno flows ÷ mean of the Reno flows.
 - **Convergence time:** seconds after the late flow joins until every flow's 10 s moving
   average is within ±10% of the fair share and stays there for 30 s. "–" means it never

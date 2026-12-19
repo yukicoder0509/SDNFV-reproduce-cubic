@@ -37,6 +37,15 @@ def ratio_to_reno(flow_means, algos):
     return np.mean(other) / np.mean(reno)
 
 
+def jain_non_reno(flow_means, algos):
+    """Jain's index among the non-Reno flows of a mixed run (e.g. the 4 CUBIC flows of
+    R4). NaN without Reno flows (use jain) or with fewer than 2 other flows."""
+    other = [m for m, a in zip(flow_means, algos) if a != "reno"]
+    if len(other) < 2 or len(other) == len(flow_means):
+        return np.nan
+    return jain(other)
+
+
 def convergence_time(tput, join_t, window_s=CONV_WINDOW_S, tol=CONV_TOL,
                      hold_s=CONV_HOLD_S):
     """Seconds after join_t until every flow's moving-average throughput is within
@@ -102,13 +111,16 @@ def rep_metrics(rep, warmup_s=WARMUP_S):
         "utilization": utilization(win, c["bw_mbps"]),
         # Jain's index is for flows of the same algorithm (plan doc).
         "jain": jain(means) if same_algo and len(means) > 1 else np.nan,
+        "jain_non_reno": jain_non_reno(means, algos),
         "ratio_to_reno": ratio_to_reno(means, algos),
         # Convergence: same algorithm, and a flow that joins later.
         "convergence_s": (convergence_time(tput, rep.last_join)
                           if same_algo and late_join else np.nan),
-        # Background traffic (Mbit/s over the whole run; 0 if none). utilization above
-        # counts only the measured flows.
+        # Background traffic (Mbit/s over the whole run; 0 if none): through the
+        # bottleneck, and on the reverse path. utilization above counts only the
+        # measured flows.
         "bg_mbps": rep.summary.get("bg_mbps", 0.0),
+        "bg_reverse_mbps": rep.summary.get("bg_reverse_mbps", 0.0),
         "steal_pct_max": rep.summary.get("steal_pct_max"),
         "checks_ok": all(rep.summary["checks"].values()),
     }
@@ -122,7 +134,7 @@ def rep_metrics(rep, warmup_s=WARMUP_S):
     return row
 
 
-METRICS = ["utilization", "jain", "ratio_to_reno", "convergence_s",
+METRICS = ["utilization", "jain", "jain_non_reno", "ratio_to_reno", "convergence_s",
            "flow0_first10_mbps", "flow0_first10_retrans",
            "flow1_first10_mbps", "flow1_first10_retrans"]
 

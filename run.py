@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run one experiment setting, with repeats (PLAN.md step 3).
 
-    run.py --exp R2-P --algos cubic,reno --start 0,0 --bw 400 --rtt 82 --buf 1 \\
+    run.py --exp R2-P --algos reno,cubic --start 0,130 --bw 400 --rtt 82 --buf 1 \\
            --dur 600 --reps 3 --profile P
 
 Algorithms are logical names; the profile picks the kernel module and parameters:
@@ -12,8 +12,10 @@ Algorithms are logical names; the profile picks the kernel module and parameters
 
 Flow i goes h1 -> h3 (even i) or h2 -> h4 (odd i) on port 5201+i, starts at
 --start[i] seconds and runs until --dur, so all flows end together.
---bg 0.15 adds background traffic averaging 15% of --bw for the whole run: short TCP
-flows (bgtraffic.py), half h1 -> h3 and half h2 -> h4, using the default cubic.
+--bg 0.15 adds background traffic averaging 15% of --bw in each direction (as in the
+paper's section 6.1) for the whole run: short TCP flows (bgtraffic.py) between h1 and h3
+and between h2 and h4, using the default cubic. The bottleneck only shapes h1,h2 ->
+h3,h4; the reverse flows share the ACK path, which has delay but no rate limit.
 
 Output: results/<exp>/<setting>/rep<n>/
     config.json    every parameter, kernel, CPU, module parameters, host sysctls
@@ -188,14 +190,17 @@ def run_rep(a, rep_dir):
         "core_mem_max": {k: int(open(f"/proc/sys/net/core/{k}").read()) for k in
                          ("rmem_max", "wmem_max")},
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        # Background traffic: short TCP flows h1->h3 and h2->h4 (bgtraffic.py).
+        # Background traffic in each direction: short TCP flows (bgtraffic.py).
         "bg_fraction": a.bg, "bg_mbps_target": a.bg * a.bw,
+        "bg_directions": ["forward", "reverse"] if a.bg else [],
     }
 
     servers = [traffic.server(f["dst"], f["port"]) for f in flows]
     bg_clients = []
+    forward = list(zip(topo.SENDERS, topo.RECEIVERS))
+    bg_pairs = forward + [(dst, src) for src, dst in forward] if a.bg else []
     if a.bg:
-        for h in topo.RECEIVERS:
+        for h in topo.HOSTS:
             servers.append(traffic.popen_ns(h, sys.executable, BGTRAFFIC, "server",
                                             "--port", str(BG_PORT)))
         time.sleep(0.5)
@@ -210,7 +215,7 @@ def run_rep(a, rep_dir):
                      [f["port"] for f in flows]) as pr:
         cpu.start()
         t0 = time.monotonic()
-        for i, (src, dst) in enumerate(zip(topo.SENDERS, topo.RECEIVERS)) if a.bg else []:
+        for i, (src, dst) in enumerate(bg_pairs):
             bg_clients.append(traffic.popen_ns(
                 src, sys.executable, BGTRAFFIC, "client", "--dst", topo.host_ip(dst),
                 "--port", str(BG_PORT), "--mbps", str(a.bg * a.bw / 2), "--dur", str(a.dur),
@@ -229,7 +234,8 @@ def run_rep(a, rep_dir):
         results = [traffic.result(c, timeout=a.dur + 60) for c in clients]
         for t in timers:
             t.join()
-        bg_stats = [json.loads(c.communicate(timeout=60)[0]) for c in bg_clients]
+        bg_stats = [{"src": src, "dst": dst, **json.loads(c.communicate(timeout=60)[0])}
+                    for (src, dst), c in zip(bg_pairs, bg_clients)]
     cpu.stop()
     for s in servers[:len(flows)]:          # bg servers run until topo.down()
         s.wait(timeout=10)
@@ -276,7 +282,10 @@ def run_rep(a, rep_dir):
         "steal_pct_mean": round(sum(steal) / len(steal), 2) if steal else None,
         "steal_pct_max": max(steal) if steal else None,
         "bg": bg_stats,
-        "bg_mbps": round(sum(b["mbps"] for b in bg_stats), 2),
+        # Per direction: forward shares the bottleneck with the measured flows.
+        "bg_mbps": round(sum(b["mbps"] for b in bg_stats if b["src"] in topo.SENDERS), 2),
+        "bg_reverse_mbps": round(sum(b["mbps"] for b in bg_stats
+                                     if b["src"] in topo.RECEIVERS), 2),
     }
     summary["checks"] = {
         "no_lost_events": pr.stats["lost_events"] == 0,
@@ -315,7 +324,8 @@ def parse_args(argv=None):
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--profile", choices=PROFILES, required=True)
     ap.add_argument("--bg", type=float, default=0.0,
-                    help="background traffic as a fraction of --bw, e.g. 0.15 (default 0)")
+                    help="background traffic in each direction as a fraction of --bw, "
+                         "e.g. 0.15 (default 0)")
     ap.add_argument("--out", default=os.path.join(REPO, "results"))
     a = ap.parse_args(argv)
     a.start = a.start or [0.0] * len(a.algos)

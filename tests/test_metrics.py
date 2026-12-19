@@ -35,6 +35,14 @@ def test_ratio_to_reno():
     assert np.isnan(m.ratio_to_reno([200, 200], ["cubic", "cubic"]))
 
 
+def test_jain_non_reno_uses_only_the_other_flows():
+    algos = ["reno", "reno", "cubic", "cubic"]
+    assert m.jain_non_reno([10, 90, 100, 100], algos) == pytest.approx(1.0)
+    assert m.jain_non_reno([10, 90, 200, 0], algos) == pytest.approx(0.5)
+    assert np.isnan(m.jain_non_reno([100, 300], ["reno", "cubic"]))
+    assert np.isnan(m.jain_non_reno([200, 200], ["cubic", "cubic"]))
+
+
 # ---- convergence ------------------------------------------------------------
 def tput_two_flows(converge_at, n=200):
     """Flow 0 has everything until flow 1 joins at t=50; they meet at converge_at."""

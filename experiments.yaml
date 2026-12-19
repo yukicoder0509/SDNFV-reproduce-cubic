@@ -14,17 +14,26 @@ defaults:
 
 experiments:
   # --- 1. Reproduction must hold first -------------------------------------
+  # Assumption: buffer = 1 x BDP for Figs. 4 and 5. Section 5.2 gives a buffer size only
+  # for Fig. 6 (100% BDP); 1 x BDP is section 6.1's default.
   - id: R1-P            # Fig. 5(a): TCP-friendly at short RTT
     profile: P
-    algos: ["cubic,reno"]
-    start: [0, 130]     # second flow joins at ~130 s (plan part 三)
+    algos: ["reno,cubic"]
+    start: [0, 130]     # TCP-SACK first, CUBIC joins at ~130 s (read from Fig. 5)
     rtt: [8]
     dur: 600
   - id: R2-P            # Fig. 5(b): concave -> plateau -> convex at long RTT
     profile: P
-    algos: ["cubic,reno"]
+    algos: ["reno,cubic"]
     start: [0, 130]
     rtt: [82]
+    dur: 600
+  - id: R2-P-2MB        # R2-P with a 2 MB buffer (0.5 x BDP), as in Figs. 8 and 9:
+    profile: P          # the peaks in Fig. 5(b) suggest less than 1 x BDP
+    algos: ["reno,cubic"]
+    start: [0, 130]
+    rtt: [82]
+    buf: [0.5]
     dur: 600
   - id: R3-P            # Fig. 4(a): convergence of two CUBIC flows
     profile: P
@@ -33,7 +42,8 @@ experiments:
     rtt: [246]
     dur: 600
 
-  - id: R3-P-bg         # R3-P plus ~15% background traffic (short TCP flows)
+  - id: R3-P-bg         # R3-P plus ~15% background traffic in each direction
+                        # (Fig. 4 had it, section 5.2; 15% is from section 6.1)
     profile: P
     algos: ["cubic,cubic"]
     start: [0, 130]
@@ -88,18 +98,19 @@ experiments:
   # --- 5. Fig. 6 numbers, and the modern-profile references -----------------
   - id: R4-P            # Fig. 6: 4 CUBIC + 4 Reno
     profile: P
-    algos: ["cubic,cubic,cubic,cubic,reno,reno,reno,reno"]
+    algos: ["reno,reno,reno,reno,cubic,cubic,cubic,cubic"]
+    start: [10, 20, 30, 40, 70, 80, 90, 100]   # read from Fig. 6
     rtt: [40]
     dur: 600
   - id: R1-M
     profile: M
-    algos: ["cubic,reno"]
+    algos: ["reno,cubic"]
     start: [0, 130]
     rtt: [8]
     dur: 600
   - id: R2-M
     profile: M
-    algos: ["cubic,reno"]
+    algos: ["reno,cubic"]
     start: [0, 130]
     rtt: [82]
     dur: 600
@@ -111,7 +122,8 @@ experiments:
     dur: 600
   - id: R4-M
     profile: M
-    algos: ["cubic,cubic,cubic,cubic,reno,reno,reno,reno"]
+    algos: ["reno,reno,reno,reno,cubic,cubic,cubic,cubic"]
+    start: [10, 20, 30, 40, 70, 80, 90, 100]   # read from Fig. 6
     rtt: [40]
     dur: 600
 
