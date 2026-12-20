@@ -239,3 +239,162 @@ Unit tests for the metrics: `.venv/bin/python -m pytest tests`.
 | `analyze.py`, `analysis/`, `tests/` | metrics, figures, unit tests |
 | `kmod/upstream/tcp_cubic.c` | this kernel's CUBIC source (5.15.0-208.218) |
 | `kmod/cubic_ref/` | builds it as the `cubic_ref` module |
+
+# Reproducibility
+
+How to regenerate our versions of the paper's Figs. 4, 5 and 6 from a fresh VM. The steps
+are complete on their own; the sections above explain the details.
+
+Allow about 20 minutes for setup, then about 2.6 hours of unattended runs (or about
+55 minutes for one repetition per figure).
+
+## Environment
+
+| | Used for our results |
+|---|---|
+| Machine | KVM virtual machine (Proxmox), CPU type `host`, 4 vCPU (Xeon E5-2686 v4), 8 GB RAM, 30 GB root filesystem |
+| Firmware | SeaBIOS, so no Secure Boot (the CUBIC module is unsigned) |
+| OS | Ubuntu Server 22.04.5 LTS, no desktop |
+| Kernel | `5.15.0-208-generic` |
+| Network tools | iperf3 3.9, iproute2 5.15.0 |
+| Compiler | gcc 11.4.0 |
+| Python | 3.10.12, with numpy 2.2.6, pandas 2.3.3, scipy 1.15.3, matplotlib 3.10.9, PyYAML 6.0.5, pytest 9.2.0 |
+
+- Use Ubuntu 22.04 with this kernel. `kmod/upstream/tcp_cubic.c` comes from it, so
+  another kernel may fail to build the module or give different results.
+- Use a real VM. Containers and WSL don't work, because the harness loads a kernel module
+  and creates network namespaces. VMs other than KVM are untested.
+- Internet access is needed only for setup. Experiment traffic stays inside the VM.
+
+## Step 1: Prepare the kernel
+
+```
+sudo apt-get update
+sudo apt-get install -y git linux-image-5.15.0-208-generic \
+    linux-modules-extra-5.15.0-208-generic linux-headers-5.15.0-208-generic
+sudo apt-mark hold linux-generic linux-image-generic linux-headers-generic
+sudo reboot
+```
+
+After the reboot, `uname -r` must print `5.15.0-208-generic`. If it prints another
+version, reboot and pick this kernel under "Advanced options for Ubuntu" in the GRUB menu.
+
+The harness calls `sudo` without a terminal, so the user needs passwordless `sudo`:
+
+```
+echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/90-cubic-harness
+sudo chmod 440 /etc/sudoers.d/90-cubic-harness
+```
+
+## Step 2: Install the harness
+
+```
+git clone https://github.com/yukicoder0509/SDNFV-reproduce-cubic.git
+cd SDNFV-reproduce-cubic
+./setup.sh
+```
+
+The last lines should say `All checks passed.` Fix any `FAIL` line, then run
+`./check_env.sh` again. All commands below run from this folder.
+
+## Step 3: Test it (about 1 minute)
+
+```
+.venv/bin/python run.py --exp smoke --profile P --algos reno,cubic --start 0,10 \
+    --rtt 8 --dur 40 --reps 1
+.venv/bin/python analyze.py --figures smoke
+```
+
+The first command ends with a line like `done  Mbit/s: reno 227, cubic 206`. The second
+writes two PNG files to `results/_analysis/figures/smoke/`. A compiler-version warning and
+a "Skipping BTF generation" message are normal.
+
+## Step 4: Run the experiments
+
+**Full version, 3 repetitions each (about 2.6 hours).** It runs as a service, so you can
+log out:
+
+```
+sudo systemd-run --unit=cubic-batch --uid=$USER \
+  -p WorkingDirectory=$PWD -p KillSignal=SIGINT \
+  $PWD/.venv/bin/python batch.py run --only R1-P,R2-P,R2-P-2MB,R3-P-bg,R4-P
+```
+
+Check progress with:
+
+```
+.venv/bin/python batch.py status --only R1-P,R2-P,R2-P-2MB,R3-P-bg,R4-P
+```
+
+It is finished when every row shows `3/3`. If it was interrupted, run the same
+`systemd-run` command again; finished repetitions are kept.
+
+**Quick version, 1 repetition each (about 55 minutes).** Run these in a terminal that
+stays open, such as `tmux`:
+
+```
+.venv/bin/python run.py --exp R1-P --profile P --algos reno,cubic --start 0,130 --rtt 8 --dur 600 --reps 1
+.venv/bin/python run.py --exp R2-P --profile P --algos reno,cubic --start 0,130 --rtt 82 --dur 600 --reps 1
+.venv/bin/python run.py --exp R2-P-2MB --profile P --algos reno,cubic --start 0,130 --rtt 82 --buf 0.5 --dur 600 --reps 1
+.venv/bin/python run.py --exp R3-P-bg --profile P --algos cubic,cubic --start 0,130 --rtt 246 --bg 0.15 --dur 600 --reps 1
+.venv/bin/python run.py --exp R4-P --profile P --algos reno,reno,reno,reno,cubic,cubic,cubic,cubic \
+    --start 10,20,30,40,70,80,90,100 --rtt 40 --dur 600 --reps 1
+```
+
+Running the full version afterwards adds only the missing repetitions.
+
+## Step 5: Draw the figures
+
+```
+.venv/bin/python analyze.py --figures R1-P,R2-P,R2-P-2MB,R3-P-bg,R4-P
+```
+
+The figures are in `results/_analysis/figures/<experiment>/`, as `*_cwnd.png` (congestion
+window) and `*_tput.png` (throughput) for each repetition. The numbers are in
+`results/_analysis/summary.md`.
+
+## Step 6: Compare with our results
+
+| Paper | Experiment | Our figure | What the figure should show | Our numbers (3 repetitions) |
+|---|---|---|---|---|
+| Fig. 4 | `R3-P-bg` | [R3-P-bg](docs/figures/R3-P-bg_cwnd.png) | The second CUBIC flow joins at 130 s and the two windows meet | Converged 66, 135 and 142 s after the second flow joined |
+| Fig. 5(a) | `R1-P` | [R1-P](docs/figures/R1-P_cwnd.png) | CUBIC and TCP-SACK windows intertwined at similar heights | CUBIC : Reno throughput 1.10–1.47 |
+| Fig. 5(b) | `R2-P` | [R2-P](docs/figures/R2-P_cwnd.png) | CUBIC grows concave → plateau → convex and takes most of the bandwidth | CUBIC : Reno throughput 12.1–12.8; 15.5 in a separate run from a fresh clone |
+| Fig. 5(b), 2 MB buffer | `R2-P-2MB` | [R2-P-2MB](docs/figures/R2-P-2MB_cwnd.png) | Same shape, with a lower CUBIC window | CUBIC : Reno throughput 8.2–8.7 |
+| Fig. 6 | `R4-P` | [R4-P](docs/figures/R4-P_cwnd.png) | Four CUBIC flows above four TCP-SACK flows | Utilization 95.6%; CUBIC 76%, Reno 19% of the link |
+
+Compare the curve shapes and which flow gets more bandwidth, not exact values: loss timing
+differs between runs, so no two repetitions are identical. Our ranges come from only three
+repetitions, so a correct run can fall outside them. `R3-P-bg` (random background traffic) and the
+split among the four CUBIC flows in `R4-P` vary the most. In `summary.md`, the `checks`
+column should say `ok`. If it doesn't, or the numbers are far off, check that nothing else
+is loading the VM or its host.
+
+Known differences from the paper:
+
+- `R2-P`: our CUBIC window is higher than in Fig. 5(b) (about 4,800 packets against about
+  3,000) and Reno's is lower.
+- `R4-P`: our four CUBIC flows share less evenly than the paper describes.
+- The paper doesn't give the buffer size for Figs. 4 and 5 or the amount of background
+  traffic for Fig. 4. We assume 1×BDP and 15% in each direction.
+
+The likely causes are in the Experiment Record tab of the Google Doc linked at the top.
+
+## If something fails
+
+| Symptom | Fix |
+|---|---|
+| `FAIL  kernel packages held` | Run the `apt-mark hold` command in step 1 |
+| `FAIL  kernel headers match running kernel` | Check `uname -r`, then repeat step 1 |
+| `FAIL  root filesystem >= 28 GB` | Ubuntu's installer may leave part of the disk unused: `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv` |
+| `FAIL  virtualization is KVM` or `CPU type is host` | The harness may still run, but the results are untested on such a VM |
+| `insmod` reports `Invalid module format` | The module was built for another kernel: `make -C kmod/cubic_ref clean`, then rerun |
+| `insmod` reports `Key was rejected by service` | Turn off Secure Boot in the VM's firmware |
+| `sudo: a password is required` | Set up passwordless `sudo` as in step 1 |
+| A repetition failed | Read `error.txt` in its folder under `results/`, then start the same command again |
+
+## What is not in the repository
+
+- **The paper:** use the PDF link at the top of this file.
+- **Raw records:** `results/` is ignored by Git (ours is about 770 MB). The steps above
+  regenerate it. Only the final figures are committed, in `docs/figures/`.
