@@ -120,6 +120,13 @@ experiments:
     start: [0, 130]
     rtt: [246]
     dur: 600
+  - id: R3-M-bg         # R3-P-bg with the modern profile; same assumptions (1 x BDP, 15%)
+    profile: M
+    algos: ["cubic,cubic"]
+    start: [0, 130]
+    rtt: [246]
+    dur: 600
+    bg: 0.15
   - id: R4-M
     profile: M
     algos: ["reno,reno,reno,reno,cubic,cubic,cubic,cubic"]
