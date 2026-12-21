@@ -5,7 +5,11 @@
 # Logical algorithm names (run.py maps them per profile):
 #   cubic  P: cubic_ref (beta=819, hystart=0)   M: built-in cubic (beta=717, hystart=1)
 #   reno   Reno + SACK
-#   adapt  adaptive-beta module (plan part 一) - not built yet; batch reports it as blocked
+#   adapt  adaptive-beta module (plan part 一, kmod/cubic_ab), with the profile's hystart.
+#          The paper's beta = 0.1 + 0.2 * min(q, 1) at every loss, q = (srtt - dMin) / dMin,
+#          and the TCP-friendly slope follows it (Eq. 4). Before the first loss: the
+#          profile's beta. Using srtt (not one RTT sample) for q is our choice (plan: 實作者決定).
+#   fixB   cubic_ab with beta pinned to the profile's beta: must behave like cubic (V-AB-P)
 #   adaptC adaptive-C module (kmod/cubic_ac), with the profile's beta and hystart.
 #          Not in the plan (計畫外新增). C = 0.6 - 0.4 * min(q, 1) at every loss, with
 #          q = (srtt - dMin) / dMin: the adaptive-beta rule's form and input, mirrored
@@ -63,6 +67,16 @@ experiments:
   - id: V-AC-P
     profile: P
     algos: ["fixC,fixC"]
+    rtt: [10, 80]
+    buf: [0.25, 1.0]
+    dur: 120
+    reps: 1
+
+  # Check of cubic_ab (plan part 一, 怎麼驗證): with beta pinned to 0.2 it must match
+  # E1-P's cubic,cubic. Same settings as V-AC-P. Not in the plan's list (計畫外新增).
+  - id: V-AB-P
+    profile: P
+    algos: ["fixB,fixB"]
     rtt: [10, 80]
     buf: [0.25, 1.0]
     dur: 120
@@ -159,5 +173,12 @@ experiments:
     buf: [0.25, 1.0]
     dur: 600
 
-  # --- 6. E4-M (adaptive beta x HyStart) needs the adapt module's own
-  #        hystart switch; added once part 一 exists.
+  # --- 6. E4-M: adaptive beta with HyStart off; E3-M's adapt is the HyStart-on side.
+  #        M-nohs gives cubic_ab beta=717 (only before the first loss) and hystart=0.
+  - id: E4-M
+    profile: M-nohs
+    algos: ["adapt,adapt"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [0.25, 1.0]
+    dur: 600
