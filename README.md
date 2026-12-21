@@ -222,6 +222,16 @@ Output in `results/_analysis/`:
 
 The folder is rebuilt from the raw records, so it can be deleted any time.
 
+To compare fixed and adaptive β (E1–E4), run this after `analyze.py`:
+
+```
+.venv/bin/python -m analysis.beta_compare
+```
+
+It writes `results/_analysis/beta_compare.md`: each setting's fixed and adaptive means,
+their difference, and Welch's t-test p-value. It also writes the `beta_*.png` figures to
+`docs/figures/`.
+
 Metric definitions:
 
 - **Throughput:** bytes acked per second.
