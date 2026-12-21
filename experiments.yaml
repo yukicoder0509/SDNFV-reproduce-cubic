@@ -81,6 +81,15 @@ experiments:
     buf: [0.25, 1.0]
     dur: 120
     reps: 1
+  # 計畫外新增: V-AB-P's RTT 10 ms, 0.25 x BDP run (the batch's first run) gave 92.0%
+  # against E1-P's 95.0%; V-AC-P's first run, same setting, gave 93.9%. Running cubic and
+  # fixB back to back here tells a module difference from run-to-run variation.
+  - id: V-AB-P-ctl
+    profile: P
+    algos: ["cubic,cubic", "fixB,fixB"]
+    rtt: [10]
+    buf: [0.25]
+    dur: 120
 
   # --- 2. H1: utilization with shallow buffers ------------------------------
   - id: E1-P
