@@ -76,12 +76,23 @@ HyStart on and off (`E4-M-fixed` against `E3-M`).
 | `cubic` | `cubic_ref` module, β = 0.2 (`beta=819`), HyStart off | built-in `cubic`, β ≈ 0.3 (`beta=717`), HyStart on |
 | `reno` | Reno + SACK (the paper's TCP-SACK) | same |
 | `adapt` | adaptive-β module (not built yet) | same |
+| `adaptC` | `cubic_ac` module, adaptive C, β = 0.2, HyStart off | `cubic_ac` module, adaptive C, β ≈ 0.3, HyStart on |
+| `fixC` | `cubic_ac` with C pinned to 0.4, β = 0.2, HyStart off | same, β ≈ 0.3, HyStart on |
 
 `cubic_ref` is this kernel's unmodified `tcp_cubic.c` (`kmod/upstream/`) built as a
 separate module (`kmod/cubic_ref/`). It exists because the built-in cubic computes its
 TCP-friendly slope once at boot, so setting `beta=819` at runtime would leave that part at
 β ≈ 0.3. `run.py` builds it if needed and reloads it with the profile's parameters before
 every run, so you never load it by hand.
+
+`cubic_ac` (`kmod/cubic_ac/`) is the same source with an adaptive C, an extension that is
+not in the paper (the paper fixes C = 0.4). At every loss it sets the flow's C for the next
+epoch from the queueing-delay ratio q = (srtt − dMin) / dMin, as C = 0.6 − 0.4 · min(q, 1):
+0.6 with an empty queue, 0.2 once the queueing delay reaches the base RTT. Every change
+from upstream is marked `cubic_ac:` (`diff -u kmod/upstream/tcp_cubic.c
+kmod/cubic_ac/tcp_cubic_ac.c`). `run.py` reloads it like `cubic_ref`, with the profile's β
+and HyStart. `adaptC` and `fixC` set the same module parameter, so one run uses only one
+of them.
 
 ### One setting
 
@@ -171,6 +182,8 @@ results/<exp>/<setting>/rep<n>/
   tc.json         bottleneck queue counters before and after
   nstat.json      TCP counters of each sender
   summary.json    per-flow throughput and per-run checks
+  closs.csv       adaptC/fixC runs only: every loss of a cubic_ac flow, with srtt, dMin,
+                  q and the C chosen (read from the module's ftrace instance cc-ac)
   DONE            written last
 ```
 
@@ -239,6 +252,7 @@ Unit tests for the metrics: `.venv/bin/python -m pytest tests`.
 | `analyze.py`, `analysis/`, `tests/` | metrics, figures, unit tests |
 | `kmod/upstream/tcp_cubic.c` | this kernel's CUBIC source (5.15.0-208.218) |
 | `kmod/cubic_ref/` | builds it as the `cubic_ref` module |
+| `kmod/cubic_ac/` | adaptive-C CUBIC, the `cubic_ac` module |
 
 # Reproducibility
 

@@ -51,7 +51,7 @@ def settings(path, only=None):
 def blocked(a):
     """Algorithms of this setting that are not available in the kernel."""
     with open("/proc/sys/net/ipv4/tcp_available_congestion_control") as f:
-        avail = set(f.read().split()) | {"cubic_ref"}     # run.py builds/loads it
+        avail = set(f.read().split()) | {"cubic_ref", "cubic_ac"}   # run.py builds/loads them
     return sorted({x for x in a.algos if run.kernel_cc(x, a.profile) not in avail})
 
 

@@ -6,6 +6,12 @@
 #   cubic  P: cubic_ref (beta=819, hystart=0)   M: built-in cubic (beta=717, hystart=1)
 #   reno   Reno + SACK
 #   adapt  adaptive-beta module (plan part 一) - not built yet; batch reports it as blocked
+#   adaptC adaptive-C module (kmod/cubic_ac), with the profile's beta and hystart.
+#          Not in the plan (計畫外新增). C = 0.6 - 0.4 * min(q, 1) at every loss, with
+#          q = (srtt - dMin) / dMin: the adaptive-beta rule's form and input, mirrored
+#          around the paper's C = 0.4. The range 0.2-0.6 and the direction are our
+#          assumption; the paper fixes C = 0.4 (section 5) and never adapts it.
+#   fixC   cubic_ac with C pinned to 0.4: must behave like cubic (check V-AC-P)
 
 defaults:
   bw: 400       # Mbit/s
@@ -51,16 +57,27 @@ experiments:
     dur: 600
     bg: 0.15
 
+  # --- 1b. cubic_ac with C pinned to 0.4 must match cubic (計畫外新增) -------
+  # Same grid corners as E1-P, one repetition each; compare utilization and Jain's
+  # index with E1-P's cubic,cubic before trusting the adaptC results.
+  - id: V-AC-P
+    profile: P
+    algos: ["fixC,fixC"]
+    rtt: [10, 80]
+    buf: [0.25, 1.0]
+    dur: 120
+    reps: 1
+
   # --- 2. H1: utilization with shallow buffers ------------------------------
   - id: E1-P
     profile: P
-    algos: ["cubic,cubic", "adapt,adapt"]
+    algos: ["cubic,cubic", "adapt,adapt", "adaptC,adaptC"]
     rtt: [10, 40, 80]
     buf: [0.1, 0.25, 0.5, 1.0]
     dur: 120
   - id: E1-M
     profile: M
-    algos: ["cubic,cubic", "adapt,adapt"]
+    algos: ["cubic,cubic", "adapt,adapt", "adaptC,adaptC"]
     rtt: [10, 40, 80]
     buf: [0.1, 0.25, 0.5, 1.0]
     dur: 120
@@ -68,13 +85,13 @@ experiments:
   # --- 3. H2: friendliness to Reno ------------------------------------------
   - id: E2-P
     profile: P
-    algos: ["cubic,reno", "adapt,reno"]
+    algos: ["cubic,reno", "adapt,reno", "adaptC,reno"]
     rtt: [10, 40, 80]
     buf: [0.25, 1.0]
     dur: 120
   - id: E2-M
     profile: M
-    algos: ["cubic,reno", "adapt,reno"]
+    algos: ["cubic,reno", "adapt,reno", "adaptC,reno"]
     rtt: [10, 40, 80]
     buf: [0.25, 1.0]
     dur: 120
@@ -82,14 +99,14 @@ experiments:
   # --- 4. H2: convergence time ----------------------------------------------
   - id: E3-P
     profile: P
-    algos: ["cubic,cubic", "adapt,adapt"]
+    algos: ["cubic,cubic", "adapt,adapt", "adaptC,adaptC"]
     start: [0, 30]
     rtt: [82, 246]
     buf: [0.25, 1.0]
     dur: 600            # 300 s was too short: 5 of 12 E3-P repeats never converged
   - id: E3-M
     profile: M
-    algos: ["cubic,cubic", "adapt,adapt"]
+    algos: ["cubic,cubic", "adapt,adapt", "adaptC,adaptC"]
     start: [0, 30]
     rtt: [82, 246]
     buf: [0.25, 1.0]

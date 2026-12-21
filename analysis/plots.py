@@ -6,7 +6,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from .load import throughput  # noqa: E402
 
-LABEL = {"cubic": "CUBIC", "reno": "TCP-SACK", "adapt": "CUBIC (adaptive β)"}
+LABEL = {"cubic": "CUBIC", "reno": "TCP-SACK", "adapt": "CUBIC (adaptive β)",
+         "adaptC": "CUBIC (adaptive C)", "fixC": "CUBIC (cubic_ac, C = 0.4)"}
 # Deterministic output: same input -> byte-identical file.
 SAVE = {"dpi": 150, "metadata": {"Software": None}}
 
