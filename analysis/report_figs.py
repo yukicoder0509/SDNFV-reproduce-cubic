@@ -4,9 +4,10 @@
         [--adaptc RESULTS_WITH_ADAPTC] [--out docs/figures]
 
 Writes report_fig4/5a/5b/6.png (paper-era | modern cwnd, repetition 1), report_E3_cwnd.png
-(fixed | adaptive β cwnd), and report_E3_share.png (late flow / first flow throughput over
-the last 200 s, against the ratio predicted from the logged β or C). Also prints the
-per-setting table behind report_E3_share.png.
+(fixed | adaptive β cwnd), report_E3_share.png (late flow / first flow throughput over the
+last 200 s, against the ratio predicted from the logged β or C), and report_E1_util.png
+(utilization at 0.1×BDP, from RESULTS/_analysis/metrics.csv: run analyze.py first). Also
+prints the per-setting table behind report_E3_share.png.
 """
 import argparse
 import glob
@@ -151,6 +152,38 @@ def share_figure(s, path):
     plt.close(fig)
 
 
+def util_figure(m, path):
+    """Link utilization at 0.1 x BDP (E1, E5-util): mean, 95% CI, and every repetition."""
+    m = m[m.exp.isin(["E1-P", "E1-M", "E5-util-P", "E5-util-M"]) & (m.buf_bdp == 0.1)]
+    m = m.assign(algo=m.algos.str.split("+").str[0])
+    rtts = [10, 40, 80]
+    algos = [a for a in SHARE if (m.algo == a[0]).any()]
+    fig, axes = plt.subplots(1, 2, figsize=(9, 2.7), sharey=True)
+    w = 0.7 / len(algos)
+    for ax, prof, title in zip(axes, "PM", ("Paper-era (fixed β = 0.2)", "Modern (fixed β ≈ 0.3)")):
+        ax.axhline(100 * 1448 / 1514, color=MUTED, lw=1, ls="--")   # headers take the rest
+        for j, (algo, label, color, marker) in enumerate(algos):
+            for i, rtt in enumerate(rtts):
+                u = 100 * m[(m.algo == algo) & (m.rtt_ms == rtt) & (m.profile == prof)].utilization
+                if u.empty:
+                    continue
+                x = i - 0.35 + w * (j + 0.5)
+                mean, hw, _ = mean_ci95(u)
+                ax.errorbar(x, mean, yerr=0 if np.isnan(hw) else hw, color=color, marker=marker,
+                            ms=7, mec="white", mew=1, capsize=3, lw=2,
+                            label=label if i == 0 else None)
+                ax.scatter([x + 0.08] * len(u), u, s=9, color=color, alpha=0.55, lw=0)
+        ax.set_xticks(range(3), [f"RTT {r} ms" for r in rtts])
+        ax.grid(axis="x", visible=False)
+        ax.set_title(title, loc="left")
+    axes[0].set_ylabel("link utilization (%)\nbuffer 0.1×BDP")
+    fig.legend(*axes[0].get_legend_handles_labels(), ncols=len(algos), fontsize=8,
+               loc="upper center")
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(path, **SAVE)
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -175,6 +208,8 @@ def main():
               out("report_E3_cwnd.png"), 6500, ["first flow", "late flow (joins 30 s)"])
     s = late_shares(a.results, ["E3-P", "E3-M", "E5-P", "E5-M"])
     share_figure(s, out("report_E3_share.png"))
+    util_figure(pd.read_csv(os.path.join(a.results, "_analysis", "metrics.csv")),
+                out("report_E1_util.png"))
     if a.adaptc:
         s = pd.concat([s, late_shares(a.adaptc, ["E3-P", "E3-M"])])
     for k, g in s.groupby(["buf", "rtt", "profile", "algo"]):
