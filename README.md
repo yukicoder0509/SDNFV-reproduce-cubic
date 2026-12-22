@@ -243,8 +243,10 @@ It writes `results/_analysis/beta_compare.md`: each setting's fixed and adaptive
 their difference, and Welch's t-test p-value. It also writes the `beta_*.png` figures to
 `docs/figures/`.
 
-`analysis/report_figs.py` draws the report's figures (`report_*.png`) and prints the late
-flow's share over the last 200 s (400–600 s) of E3 and E5:
+`analysis/report_figs.py` draws the report's figures (`report_*.png`; run `analyze.py`
+first) and prints, for E3 and E5, the late flow's share and the queueing delay over the last
+200 s (400–600 s), and the catch-up time: seconds after joining until the late flow has 80%
+of the first flow's throughput over 30 s.
 
 ```
 .venv/bin/python -m analysis.report_figs --repro results
