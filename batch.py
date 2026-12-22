@@ -3,6 +3,8 @@
 
     batch.py status [--only R1-P,R2-P]   what is done, missing, failed or blocked; time left
     batch.py run    [--only R1-P,R2-P]   run everything missing, in file order
+    --algo adapt                         only settings with this algorithm, e.g. to run
+                                         the adaptive-beta half of E1-E3 alone
 
 Each setting is one run.py call; run.py skips repetitions that already have DONE,
 so after a crash or Ctrl-C, `batch.py run` continues with only what is missing.
@@ -26,7 +28,7 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 OVERHEAD_S = 15          # per repetition: module reload, topology, teardown
 
 
-def settings(path, only=None):
+def settings(path, only=None, algo=None):
     """Expand experiments.yaml into one run.py argument list per setting."""
     with open(path) as f:
         doc = yaml.safe_load(f)
@@ -44,6 +46,8 @@ def settings(path, only=None):
                 argv += ["--start", ",".join(str(s) for s in e["start"])]
             if get("bg"):
                 argv += ["--bg", str(get("bg"))]
+            if algo and algo not in algos.split(","):
+                continue
             out.append(run.parse_args(argv))
     return out
 
@@ -51,7 +55,7 @@ def settings(path, only=None):
 def blocked(a):
     """Algorithms of this setting that are not available in the kernel."""
     with open("/proc/sys/net/ipv4/tcp_available_congestion_control") as f:
-        avail = set(f.read().split()) | {"cubic_ref", "cubic_ac"}   # run.py builds/loads them
+        avail = set(f.read().split()) | {"cubic_ref", "cubic_ac", "cubic_ab"}  # run.py loads them
     return sorted({x for x in a.algos if run.kernel_cc(x, a.profile) not in avail})
 
 
@@ -130,11 +134,12 @@ def main():
     ap.add_argument("cmd", choices=["status", "run"])
     ap.add_argument("--only", type=lambda s: set(s.split(",")),
                     help="comma-separated experiment IDs, e.g. R1-P,R2-P")
+    ap.add_argument("--algo", help="only settings that use this logical algorithm")
     ap.add_argument("--file", default=os.path.join(REPO, "experiments.yaml"))
     a = ap.parse_args()
-    sets = settings(a.file, a.only)
+    sets = settings(a.file, a.only, a.algo)
     if not sets:
-        sys.exit(f"no settings match {a.only}")
+        sys.exit(f"no settings match {a.only} {a.algo or ''}")
     return status(sets) if a.cmd == "status" else run_all(sets)
 
 

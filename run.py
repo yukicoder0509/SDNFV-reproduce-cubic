@@ -12,6 +12,9 @@ Algorithms are logical names; the profile picks the kernel module and parameters
     adaptC -> cubic_ac (kmod/cubic_ac), adaptive C, reloaded with the profile's beta
               and hystart; fixC -> cubic_ac with C pinned to 0.4 (a check against
               cubic). One run can use one of the two, not both.
+    adapt  -> cubic_ab (kmod/cubic_ab), adaptive beta, reloaded with the profile's beta
+              (used until the first loss) and hystart; fixB -> cubic_ab with beta pinned
+              to the profile's beta (a check against cubic). One of the two per run.
 
 Flow i goes h1 -> h3 (even i) or h2 -> h4 (odd i) on port 5201+i, starts at
 --start[i] seconds and runs until --dur, so all flows end together.
@@ -31,6 +34,9 @@ Output: results/<exp>/<setting>/rep<n>/
     closs.csv      only with adaptC/fixC: one row per loss of a cubic_ac flow:
                    t, flow, state, cwnd, srtt_us, dmin_us, q (queueing delay / dmin,
                    capped at 1), c (the C used from the next epoch on)
+    bloss.csv      only with adapt/fixB: one row per loss of a cubic_ab flow:
+                   t, flow, state, cwnd, srtt_us, dmin_us, q, b1024 (Linux's beta),
+                   beta (the paper's beta = 1 - b1024/1024, used for this loss)
     DONE           written last; a rep with DONE is skipped on rerun
 """
 import argparse
@@ -71,6 +77,15 @@ AC_C_RANGE = (205, 614)              # C = 0.2 .. 0.6, scaled by 1024 as in the 
 AC_TRACE = "/sys/kernel/tracing/instances/cc-ac"
 AC_LINE = re.compile(r"\s(\d+\.\d+): .*?ac_loss sport=(\d+) state=(\d+) cwnd=(\d+) "
                      r"srtt_us=(\d+) dmin_us=(\d+) q1024=(\d+) c1024=(\d+)")
+
+# Adaptive-beta module (plan part 一): logical name -> beta_fixed (0 = adaptive,
+# None = pinned to the profile's beta). hystart and the initial beta come from the profile.
+KMOD_AB = os.path.join(REPO, "kmod", "cubic_ab")
+AB_ALGOS = {"adapt": 0, "fixB": None}
+AB_B_RANGE = (717, 922)              # paper's beta = 0.3 .. 0.1, as Linux's beta x1024
+AB_TRACE = "/sys/kernel/tracing/instances/cc-ab"
+AB_LINE = re.compile(r"\s(\d+\.\d+): .*?ab_loss sport=(\d+) dport=(\d+) state=(\d+) cwnd=(\d+) "
+                     r"srtt_us=(\d+) dmin_us=(\d+) q1024=(\d+) b1024=(\d+)")
 
 
 # --------------------------------------------------------------------------
@@ -115,6 +130,16 @@ def setup_ac(profile, c_fixed):
     return {"module": "tcp_cubic_ac", **{k: int(_sysfs("tcp_cubic_ac", k)) for k in params}}
 
 
+def setup_ab(profile, beta_fixed):
+    """Load cubic_ab with the profile's beta and hystart; returns its parameters."""
+    pr = PROFILES[profile]
+    reload_module(KMOD_AB, "tcp_cubic_ab",
+                  {"beta": pr["beta"], "hystart": pr["hystart"], "beta_fixed": beta_fixed})
+    params = ("beta", "hystart", "beta_fixed", "fast_convergence", "tcp_friendliness",
+              "initial_ssthresh", "hystart_detect", "hystart_low_window")
+    return {"module": "tcp_cubic_ab", **{k: int(_sysfs("tcp_cubic_ab", k)) for k in params}}
+
+
 def setup_profile(profile):
     """Make the profile's CUBIC module exist with exactly its parameters."""
     pr = PROFILES[profile]
@@ -139,6 +164,8 @@ def setup_profile(profile):
 def kernel_cc(algo, profile):
     if algo in AC_ALGOS:
         return "cubic_ac"
+    if algo in AB_ALGOS:
+        return "cubic_ab"
     return PROFILES[profile]["cubic"] if algo == "cubic" else algo
 
 
@@ -151,10 +178,20 @@ def ac_c_fixed(algos):
     return vals.pop() if vals else None
 
 
-def ac_trace_reset():
-    """Empty the cc-ac log and timestamp it like the probe (time.monotonic())."""
+def ab_beta_fixed(algos, profile):
+    """cubic_ab's beta_fixed for these flows, or None if no flow uses cubic_ab."""
+    vals = {AB_ALGOS[x] if AB_ALGOS[x] is not None else PROFILES[profile]["beta"]
+            for x in algos if x in AB_ALGOS}
+    if len(vals) > 1:
+        raise ValueError(f"{', '.join(AB_ALGOS)} share one module parameter; "
+                         "use only one of them in a run")
+    return vals.pop() if vals else None
+
+
+def ac_trace_reset(trace=AC_TRACE):
+    """Empty a module's loss log and timestamp it like the probe (time.monotonic())."""
     for name, value in (("trace_clock", "mono"), ("trace", "")):
-        subprocess.run(["sudo", "-n", "tee", f"{AC_TRACE}/{name}"], input=value, text=True,
+        subprocess.run(["sudo", "-n", "tee", f"{trace}/{name}"], input=value, text=True,
                        check=True, stdout=subprocess.DEVNULL)
 
 
@@ -171,6 +208,29 @@ def ac_losses(by_port, t0):
                          "dmin_us": int(dmin), "q": round(int(q) / 1024, 4),
                          "c": round(int(c) / 1024, 4), "c1024": int(c)})
     cols = ["t", "flow", "state", "cwnd", "srtt_us", "dmin_us", "q", "c", "c1024"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def ab_losses(flows, t0):
+    """cubic_ab's per-loss log: t, flow, state, cwnd, srtt_us, dmin_us, q, b1024, beta.
+
+    Matched on (source port, server port): unlike the source port alone, the pair stays
+    unique if two sender namespaces pick the same ephemeral port, and it skips iperf3's
+    control sockets.
+    """
+    by_pair = {(f["sport"], f["port"]): f["flow"] for f in flows}
+    text = subprocess.run(["sudo", "-n", "cat", f"{AB_TRACE}/trace"], check=True,
+                          capture_output=True, text=True).stdout
+    rows = []
+    for m in AB_LINE.finditer(text):
+        ts, sport, dport, state, cwnd, srtt, dmin, q, b = m.groups()
+        flow = by_pair.get((int(sport), int(dport)))
+        if flow is not None:
+            rows.append({"t": round(float(ts) - t0, 6), "flow": flow,
+                         "state": int(state), "cwnd": int(cwnd), "srtt_us": int(srtt),
+                         "dmin_us": int(dmin), "q": round(int(q) / 1024, 4),
+                         "b1024": int(b), "beta": round(1 - int(b) / 1024, 4)})
+    cols = ["t", "flow", "state", "cwnd", "srtt_us", "dmin_us", "q", "b1024", "beta"]
     return pd.DataFrame(rows, columns=cols)
 
 
@@ -245,15 +305,17 @@ def run_rep(a, rep_dir):
         f["kernel_cc"] = kernel_cc(f["algo"], a.profile)
 
     c_fixed = ac_c_fixed(a.algos)
+    beta_fixed = ab_beta_fixed(a.algos, a.profile)
     topo.down()                              # also frees cubic_ref for reloading
     module = setup_profile(a.profile)
     module_ac = setup_ac(a.profile, c_fixed) if c_fixed is not None else None
+    module_ab = setup_ab(a.profile, beta_fixed) if beta_fixed is not None else None
     topo.up(p)
     config = {
         "exp": a.exp, "profile": a.profile, "rep": int(os.path.basename(rep_dir)[3:]),
         "bw_mbps": a.bw, "rtt_ms": a.rtt, "buf_bdp": a.buf, "dur_s": a.dur,
         "bdp_bytes": p.bdp_bytes, "queue_bytes": p.queue_bytes, "tbf_burst": p.burst,
-        "flows": flows, "module": module, "module_ac": module_ac,
+        "flows": flows, "module": module, "module_ac": module_ac, "module_ab": module_ab,
         "kernel": platform.release(),
         "cpu": next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo")
                     if l.startswith("model name")),
@@ -285,6 +347,8 @@ def run_rep(a, rep_dir):
 
     if module_ac:
         ac_trace_reset()
+    if module_ab:
+        ac_trace_reset(AB_TRACE)
     with probe.Probe(os.path.join(rep_dir, "probe_raw.csv"),
                      [f["port"] for f in flows]) as pr:
         cpu.start()
@@ -333,6 +397,9 @@ def run_rep(a, rep_dir):
     closs = ac_losses(by_port, t0) if module_ac else None
     if closs is not None:
         closs.drop(columns="c1024").to_csv(os.path.join(rep_dir, "closs.csv"), index=False)
+    bloss = ab_losses(flows, t0) if module_ab else None
+    if bloss is not None:
+        bloss.to_csv(os.path.join(rep_dir, "bloss.csv"), index=False)
 
     pd.DataFrame(cpu.rows).to_csv(os.path.join(rep_dir, "cpu.csv"), index=False)
     with open(os.path.join(rep_dir, "tc.json"), "w") as fh:
@@ -379,6 +446,15 @@ def run_rep(a, rep_dir):
                          c_max=c.max() if len(c) else None)
         lo, hi = (c_fixed, c_fixed) if c_fixed else AC_C_RANGE
         summary["checks"]["c_in_range"] = bool(closs.c1024.between(lo, hi).all())
+    if bloss is not None:
+        for f in summary["flows"]:
+            if f["algo"] in AB_ALGOS:
+                b = bloss[bloss.flow == f["flow"]].beta
+                f.update(losses=len(b), beta_mean=round(b.mean(), 4) if len(b) else None,
+                         beta_min=b.min() if len(b) else None,
+                         beta_max=b.max() if len(b) else None)
+        lo, hi = (beta_fixed, beta_fixed) if beta_fixed else AB_B_RANGE
+        summary["checks"]["beta_in_range"] = bool(bloss.b1024.between(lo, hi).all())
     with open(os.path.join(rep_dir, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1)
     open(os.path.join(rep_dir, "DONE"), "w").close()
