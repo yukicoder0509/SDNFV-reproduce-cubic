@@ -75,13 +75,36 @@ HyStart on and off (`E4-M-fixed` against `E3-M`).
 |---|---|---|
 | `cubic` | `cubic_ref` module, β = 0.2 (`beta=819`), HyStart off | built-in `cubic`, β ≈ 0.3 (`beta=717`), HyStart on |
 | `reno` | Reno + SACK (the paper's TCP-SACK) | same |
-| `adapt` | adaptive-β module (not built yet) | same |
+| `adapt` | `cubic_ab` module, adaptive β, HyStart off | `cubic_ab` module, adaptive β, HyStart on |
+| `fixB` | `cubic_ab` with β pinned to 0.2 (`beta_fixed=819`), HyStart off | same, pinned to β ≈ 0.3 (`717`), HyStart on |
+| `adaptC` | `cubic_ac` module, adaptive C, β = 0.2, HyStart off | `cubic_ac` module, adaptive C, β ≈ 0.3, HyStart on |
+| `fixC` | `cubic_ac` with C pinned to 0.4, β = 0.2, HyStart off | same, β ≈ 0.3, HyStart on |
 
 `cubic_ref` is this kernel's unmodified `tcp_cubic.c` (`kmod/upstream/`) built as a
 separate module (`kmod/cubic_ref/`). It exists because the built-in cubic computes its
 TCP-friendly slope once at boot, so setting `beta=819` at runtime would leave that part at
 β ≈ 0.3. `run.py` builds it if needed and reloads it with the profile's parameters before
 every run, so you never load it by hand.
+
+`cubic_ac` (`kmod/cubic_ac/`) is the same source with an adaptive C, an extension that is
+not in the paper (the paper fixes C = 0.4). At every loss it sets the flow's C for the next
+epoch from the queueing-delay ratio q = (srtt − dMin) / dMin, as C = 0.6 − 0.4 · min(q, 1):
+0.6 with an empty queue, 0.2 once the queueing delay reaches the base RTT. Every change
+from upstream is marked `cubic_ac:` (`diff -u kmod/upstream/tcp_cubic.c
+kmod/cubic_ac/tcp_cubic_ac.c`). `run.py` reloads it like `cubic_ref`, with the profile's β
+and HyStart. `adaptC` and `fixC` set the same module parameter, so one run uses only one
+of them.
+
+`cubic_ab` (`kmod/cubic_ab/`) is the plan's adaptive β (part 一). At every loss it sets the
+flow's β from the same queueing-delay ratio, q = (srtt − dMin) / dMin, as
+β = 0.1 + 0.2 · min(q, 1): a 10% cut when the queue is empty, 30% once the queueing delay
+reaches the base RTT. β here is the paper's decrease factor; Linux's `beta` parameter is
+1024 · (1 − β), so the module's range is 922 down to 717. The new β applies to this loss
+(ssthresh and fast convergence) and to the TCP-friendly slope α = 3β / (2 − β) (Eq. 4)
+until the next loss. Before the first loss a flow uses the profile's β. Every change from
+upstream is marked `cubic_ab:` (`diff -u kmod/upstream/tcp_cubic.c
+kmod/cubic_ab/tcp_cubic_ab.c`). Under profile `M-nohs`, `adapt` runs with HyStart off,
+which is the planned E4-M.
 
 ### One setting
 
@@ -122,10 +145,10 @@ expands into every combination of its `algos`, `rtt` and `buf` lists.
 ```
 .venv/bin/python batch.py status                    # done / missing / failed / blocked, time left
 .venv/bin/python batch.py run --only R1-P,R2-P      # run what is missing (omit --only for all)
+.venv/bin/python batch.py run --algo adapt          # only settings that use this algorithm
 ```
 
-Settings that use an algorithm the kernel doesn't have yet (`adapt`) are listed as
-blocked and skipped. A failed repetition leaves an `error.txt` and is retried by the next
+Settings that use an algorithm the kernel doesn't have are listed as blocked and skipped. A failed repetition leaves an `error.txt` and is retried by the next
 `batch.py run`.
 
 ### Long runs: as a systemd service
@@ -171,6 +194,10 @@ results/<exp>/<setting>/rep<n>/
   tc.json         bottleneck queue counters before and after
   nstat.json      TCP counters of each sender
   summary.json    per-flow throughput and per-run checks
+  closs.csv       adaptC/fixC runs only: every loss of a cubic_ac flow, with srtt, dMin,
+                  q and the C chosen (read from the module's ftrace instance cc-ac)
+  bloss.csv       adapt/fixB runs only: every loss of a cubic_ab flow, with srtt, dMin,
+                  q and the β used (from the ftrace instance cc-ab)
   DONE            written last
 ```
 
@@ -194,6 +221,16 @@ Output in `results/_analysis/`:
 - `figures/<exp>/<setting>_rep<n>_tput.png`: throughput over time
 
 The folder is rebuilt from the raw records, so it can be deleted any time.
+
+To compare fixed and adaptive β (E1–E4), run this after `analyze.py`:
+
+```
+.venv/bin/python -m analysis.beta_compare
+```
+
+It writes `results/_analysis/beta_compare.md`: each setting's fixed and adaptive means,
+their difference, and Welch's t-test p-value. It also writes the `beta_*.png` figures to
+`docs/figures/`.
 
 Metric definitions:
 
@@ -239,6 +276,8 @@ Unit tests for the metrics: `.venv/bin/python -m pytest tests`.
 | `analyze.py`, `analysis/`, `tests/` | metrics, figures, unit tests |
 | `kmod/upstream/tcp_cubic.c` | this kernel's CUBIC source (5.15.0-208.218) |
 | `kmod/cubic_ref/` | builds it as the `cubic_ref` module |
+| `kmod/cubic_ac/` | adaptive-C CUBIC, the `cubic_ac` module |
+| `kmod/cubic_ab/` | adaptive-β CUBIC, the `cubic_ab` module |
 
 # Reproducibility
 
