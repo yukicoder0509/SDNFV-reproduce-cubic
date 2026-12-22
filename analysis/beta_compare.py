@@ -9,6 +9,7 @@ Writes <results>/_analysis/beta_compare.md: per setting, fixed and adaptive mean
     beta_E1_util.png   utilization vs buffer, per RTT and profile (H1)
     beta_E2_ratio.png  bandwidth ratio to Reno per setting (H2)
     beta_E3_conv.png   convergence time per setting (H2)
+    beta_E3_share.png  late flow's throughput / first flow's (1 = fair), per setting
     beta_E1_beta.png   beta used at each loss, per buffer size (what the rule did)
 """
 import argparse
@@ -72,7 +73,7 @@ def table(title, rows, first="fixed", second="adaptive"):
     return out
 
 
-def bar_figure(m, exps, fixed_of, metric, ylabel, path, scale=1.0, adapt_of=None):
+def bar_figure(m, exps, fixed_of, metric, ylabel, path, scale=1.0, adapt_of=None, ref=None):
     """Grouped bars, one group per (profile, rtt, buf), fixed vs adaptive, with 95% CI."""
     fig, axes = plt.subplots(1, len(exps), figsize=(5.5 * len(exps), 3.6), squeeze=False)
     for ax, exp in zip(axes[0], exps):
@@ -89,6 +90,8 @@ def bar_figure(m, exps, fixed_of, metric, ylabel, path, scale=1.0, adapt_of=None
             err = [0 if np.isnan(v[1]) else v[1] for v in vals]
             ax.bar(x + (i - 0.5) * 0.38, means, 0.38, yerr=err, capsize=3, label=label,
                    color=COLORS[kind])
+        if ref is not None:
+            ax.axhline(ref, color="grey", ls="--", lw=0.8)
         ax.set_xticks(x, [f"{r:g} ms\n{b:g}×BDP" for r, b in keys], fontsize=8)
         ax.set_title(exp, fontsize=10)
         ax.set_ylabel(ylabel)
@@ -184,6 +187,9 @@ def main():
     ap.add_argument("--out", default=os.path.join(REPO, "docs", "figures"))
     a = ap.parse_args()
     m = pd.read_csv(os.path.join(a.results, "_analysis", "metrics.csv"))
+    # Flow 1 joins 30 s after flow 0 in E3/E4: their long-run ratio shows a lasting
+    # first-comer (< 1) or latecomer (> 1) advantage that convergence_s can miss.
+    m["late_over_first"] = m.flow1_mbps / m.flow0_mbps
     os.makedirs(a.out, exist_ok=True)
 
     md = ["# Fixed vs adaptive β", "",
@@ -199,6 +205,9 @@ def main():
              "utilization", 1, 100),
             ("E3 (H2): convergence time (s)", ["E3-P", "E3-M"], "cubic+cubic", "adapt+adapt",
              "convergence_s", 0, 1),
+            ("E3: late flow / first flow throughput (1 = fair)", ["E3-P", "E3-M"],
+             "cubic+cubic", "adapt+adapt", "late_over_first", 2, 1),
+            ("E3: Jain's index", ["E3-P", "E3-M"], "cubic+cubic", "adapt+adapt", "jain", 3, 1),
             ("E3: link utilization (%)", ["E3-P", "E3-M"], "cubic+cubic", "adapt+adapt",
              "utilization", 1, 100)]:
         rows = sum((compare(m, e, fixed, adapt, metric, digits, scale) for e in exps), [])
@@ -206,6 +215,7 @@ def main():
 
     # E4: adaptive beta, HyStart on (E3-M) vs off (E4-M); and the fixed-beta pair.
     for metric, digits, label in [("convergence_s", 0, "convergence time (s)"),
+                                  ("late_over_first", 2, "late flow / first flow throughput"),
                                   ("flow0_first10_retrans", 0, "first flow: retransmits in first 10 s"),
                                   ("flow0_first10_mbps", 0, "first flow: Mbit/s in first 10 s"),
                                   ("flow1_first10_retrans", 0, "second flow: retransmits in first 10 s"),
@@ -225,6 +235,9 @@ def main():
                "ratio_to_reno", "CUBIC : Reno bandwidth", os.path.join(a.out, "beta_E2_ratio.png"))
     bar_figure(m, ["E3-P", "E3-M"], {"E3-P": "cubic+cubic", "E3-M": "cubic+cubic"},
                "convergence_s", "convergence time (s)", os.path.join(a.out, "beta_E3_conv.png"))
+    bar_figure(m, ["E3-P", "E3-M"], {"E3-P": "cubic+cubic", "E3-M": "cubic+cubic"},
+               "late_over_first", "late flow / first flow throughput",
+               os.path.join(a.out, "beta_E3_share.png"), ref=1.0)
 
     path = os.path.join(a.results, "_analysis", "beta_compare.md")
     with open(path, "w") as f:
