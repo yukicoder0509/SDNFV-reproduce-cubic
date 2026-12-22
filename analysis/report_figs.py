@@ -80,6 +80,22 @@ def cwnd_pair(reps, titles, path, ymax, names=None):
     plt.close(fig)
 
 
+def catchup(first, late, joined, share=0.8, win=30):
+    """Seconds after joining until the late flow has 80% of the first flow's throughput (30 s
+    windows; the window's start counts). NaN if it never does."""
+    r = [late[t:t + win].sum() / first[t:t + win].sum()
+         for t in range(int(joined), len(first) - win)]
+    hit = np.flatnonzero(np.array(r) >= share)
+    return hit[0] if len(hit) else np.nan
+
+
+def queue_ms(path, rtt):
+    """The first flow's smoothed RTT above the base RTT, time-averaged over LATE."""
+    x = pd.read_csv(path, usecols=["t", "flow", "srtt_us"])
+    x = x[(x.flow == 0) & x.t.between(*LATE)]
+    return np.interp(np.arange(LATE[0], LATE[1] - 1, 0.1), x.t, x.srtt_us / 1e3).mean() - rtt
+
+
 def late_shares(results, exps):
     """Per repetition: late/first throughput in LATE, and W ∝ C/β predicted from the logs."""
     rows = []
@@ -88,16 +104,20 @@ def late_shares(results, exps):
             d = os.path.dirname(done)
             with open(os.path.join(d, "config.json")) as fh:
                 c = json.load(fh)
-            m = []
+            m, series = [], []
             for f in c["flows"][:2]:
                 with open(os.path.join(d, f"iperf_{f['flow']}.json")) as fh:
                     iv = [i["sum"] for i in json.load(fh)["intervals"]]
                 t0 = f.get("launched_s", f["start_s"])
                 m.append(np.mean([i["bits_per_second"] / 1e6 for i in iv
                                   if LATE[0] <= t0 + i["start"] < LATE[1]]))
+                series.append(np.interp(np.arange(c["dur_s"] - 10), [t0 + i["start"] for i in iv],
+                                        [i["bits_per_second"] for i in iv], left=0))
             row = {"profile": c["profile"], "algo": c["flows"][0]["algo"], "rtt": c["rtt_ms"],
                    "buf": c["buf_bdp"], "rep": c["rep"], "ratio": m[1] / m[0], "jain": jain(m),
-                   "util": 100 * sum(m) / c["bw_mbps"], "predicted": np.nan}
+                   "util": 100 * sum(m) / c["bw_mbps"], "predicted": np.nan,
+                   "catchup_s": catchup(*series, c["flows"][1]["start_s"]),
+                   "queue_ms": queue_ms(os.path.join(d, "cwnd.csv"), c["rtt_ms"])}
             for log, v in (("bloss.csv", "beta"), ("closs.csv", "c")):
                 p = os.path.join(d, log)
                 if os.path.exists(p):
@@ -217,7 +237,9 @@ def main():
         print(*k, f"n={n} ratio {m:.2f} ± {hw:.2f} [{g.ratio.min():.2f}, {g.ratio.max():.2f}]",
               f"predicted {g.predicted.mean():.2f} first {g['first'].mean():.3f}",
               f"late {g['late'].mean():.3f} dMin {g.dmin_late_ms.mean():.0f} ms",
-              f"jain {g.jain.mean():.3f} util {g.util.mean():.1f}")
+              f"jain {g.jain.mean():.3f} util {g.util.mean():.1f}",
+              f"catch-up {g.catchup_s.mean():.0f} s [{g.catchup_s.min():.0f}, "
+              f"{g.catchup_s.max():.0f}] queue {g.queue_ms.mean():.0f} ms")
 
 
 if __name__ == "__main__":
