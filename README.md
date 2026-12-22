@@ -76,6 +76,7 @@ HyStart on and off (`E4-M-fixed` against `E3-M`).
 | `cubic` | `cubic_ref` module, β = 0.2 (`beta=819`), HyStart off | built-in `cubic`, β ≈ 0.3 (`beta=717`), HyStart on |
 | `reno` | Reno + SACK (the paper's TCP-SACK) | same |
 | `adapt` | `cubic_ab` module, adaptive β, HyStart off | `cubic_ab` module, adaptive β, HyStart on |
+| `adaptO`, `adaptE` | `adapt` with another dMin: the true base RTT, or the lowest RTT since the last loss | same, HyStart on |
 | `fixB` | `cubic_ab` with β pinned to 0.2 (`beta_fixed=819`), HyStart off | same, pinned to β ≈ 0.3 (`717`), HyStart on |
 | `adaptC` | `cubic_ac` module, adaptive C, β = 0.2, HyStart off | `cubic_ac` module, adaptive C, β ≈ 0.3, HyStart on |
 | `fixC` | `cubic_ac` with C pinned to 0.4, β = 0.2, HyStart off | same, β ≈ 0.3, HyStart on |
@@ -105,6 +106,16 @@ until the next loss. Before the first loss a flow uses the profile's β. Every c
 upstream is marked `cubic_ab:` (`diff -u kmod/upstream/tcp_cubic.c
 kmod/cubic_ab/tcp_cubic_ab.c`). Under profile `M-nohs`, `adapt` runs with HyStart off,
 which is the planned E4-M.
+
+Two variants test why E3's late flow gets more bandwidth at 1 × BDP (E5). They change only
+which RTT stands for an empty queue in q; dMin itself, the cubic function and HyStart are
+untouched. `bloss.csv` records the value used (`dmin_us`) and the flow's own dMin
+(`dlife_us`).
+
+- `adaptO` (`dmin_us=<RTT>`): every flow uses the true base RTT, which a real sender
+  doesn't know. If a wrong dMin is the cause, the late flow's advantage must go away.
+- `adaptE` (`dmin_epoch=1`): the lowest RTT since the flow's previous loss, which flows
+  that share a queue see alike.
 
 ### One setting
 
@@ -231,6 +242,13 @@ To compare fixed and adaptive β (E1–E4), run this after `analyze.py`:
 It writes `results/_analysis/beta_compare.md`: each setting's fixed and adaptive means,
 their difference, and Welch's t-test p-value. It also writes the `beta_*.png` figures to
 `docs/figures/`.
+
+`analysis/report_figs.py` draws the report's figures (`report_*.png`) and prints the late
+flow's share over the last 200 s (400–600 s) of E3 and E5:
+
+```
+.venv/bin/python -m analysis.report_figs --repro results
+```
 
 Metric definitions:
 
