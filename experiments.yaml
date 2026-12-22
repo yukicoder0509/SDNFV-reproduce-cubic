@@ -9,6 +9,9 @@
 #          The paper's beta = 0.1 + 0.2 * min(q, 1) at every loss, q = (srtt - dMin) / dMin,
 #          and the TCP-friendly slope follows it (Eq. 4). Before the first loss: the
 #          profile's beta. Using srtt (not one RTT sample) for q is our choice (plan: 實作者決定).
+#   adaptO adapt with q computed from the true base RTT (the rtt value) instead of each
+#          flow's dMin; adaptE: from the lowest RTT since the flow's previous loss.
+#          Not in the plan (計畫外新增), see E5.
 #   fixB   cubic_ab with beta pinned to the profile's beta: must behave like cubic (V-AB-P)
 #   adaptC adaptive-C module (kmod/cubic_ac), with the profile's beta and hystart.
 #          Not in the plan (計畫外新增). C = 0.6 - 0.4 * min(q, 1) at every loss, with
@@ -191,3 +194,36 @@ experiments:
     rtt: [82, 246]
     buf: [0.25, 1.0]
     dur: 600
+
+  # --- 7. E5: why the late flow gets more at 1 x BDP (計畫外新增) -------------
+  # E3 blames the late flow's dMin, which is too high because the queue never empties.
+  # adaptO gives every flow the true base RTT: if that is the cause, the late flow's
+  # advantage must go away. adaptE is a fix that a real sender could use. Same settings
+  # as E3's 1 x BDP half; compare with its cubic and adapt runs.
+  - id: E5-P
+    profile: P
+    algos: ["adaptO,adaptO", "adaptE,adaptE"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [1.0]
+    dur: 600
+  - id: E5-M
+    profile: M
+    algos: ["adaptO,adaptO", "adaptE,adaptE"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [1.0]
+    dur: 600
+  # Does adaptE keep adapt's utilization gain? Same settings as E1's 0.1 x BDP column.
+  - id: E5-util-P
+    profile: P
+    algos: ["adaptE,adaptE"]
+    rtt: [10, 40, 80]
+    buf: [0.1]
+    dur: 120
+  - id: E5-util-M
+    profile: M
+    algos: ["adaptE,adaptE"]
+    rtt: [10, 40, 80]
+    buf: [0.1]
+    dur: 120

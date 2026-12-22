@@ -41,6 +41,15 @@
  * pins Linux's beta to beta_fixed (819 = the paper's 0.2) for comparison with
  * cubic_ref.
  *
+ * Which RTT stands for "empty queue" in q (default: delay_min, the lowest RTT this
+ * flow ever saw, dMin of Alg. 1). A flow that joins a queue that never empties gets a
+ * delay_min that is too high, so its q and beta are too small. Two alternatives:
+ *   dmin_us > 0     use this value for every flow (the true base RTT; a test of that
+ *                   explanation, not something a real sender knows)
+ *   dmin_epoch = 1  use the lowest RTT since the flow's previous loss, which flows
+ *                   sharing a queue see alike
+ * delay_min itself is unchanged, so the cubic function and HyStart are too.
+ *
  * Every loss is logged to the ftrace instance "cc-ab" (one line per
  * ssthresh call) so the harness can record the beta that each flow used.
  */
@@ -112,6 +121,13 @@ static unsigned int beta_fixed __read_mostly;
 module_param(beta_fixed, uint, 0644);
 MODULE_PARM_DESC(beta_fixed, "0: adaptive beta; >0: fixed beta scaled by 1024 (819 = paper's 0.2)");
 
+static unsigned int dmin_us __read_mostly;
+module_param(dmin_us, uint, 0644);
+MODULE_PARM_DESC(dmin_us, "0: off; >0: use this base RTT (usec) for the queueing-delay ratio");
+static int dmin_epoch __read_mostly;
+module_param(dmin_epoch, int, 0644);
+MODULE_PARM_DESC(dmin_epoch, "1: use the lowest RTT since the previous loss for the queueing-delay ratio");
+
 static struct trace_array *ab_tr;	/* ftrace instance "cc-ab" */
 
 /* BIC TCP Parameters */
@@ -138,6 +154,8 @@ struct bictcp {
 	u32	curr_rtt;	/* the minimum rtt of current round */
 	u32	bscale;		/* cubic_ab: this flow's beta_scale (TCP-friendly
 				 * slope, Eq. 4); after b1024, so kept by reset */
+	u32	epoch_min;	/* cubic_ab: lowest RTT since the previous loss (usec),
+				 * ~0U = no sample yet */
 };
 
 static inline void bictcp_reset(struct bictcp *ca)
@@ -184,6 +202,7 @@ static void cubictcp_init(struct sock *sk)
 	/* cubic_ab */
 	ca->b1024 = ab_clamp(beta_fixed ? beta_fixed : (u32)max(beta, 0));
 	ca->bscale = ab_beta_scale(ca->b1024);
+	ca->epoch_min = ~0U;
 
 	if (hystart)
 		bictcp_hystart_reset(sk);
@@ -399,6 +418,12 @@ static void ab_update_beta(struct sock *sk, struct bictcp *ca)
 	u32 dmin = ca->delay_min;	/* dMin of Alg. 1, usec */
 	u32 q1024 = 0;			/* queueing-delay ratio, scaled by 1024 */
 
+	if (dmin_us)
+		dmin = dmin_us;
+	else if (dmin_epoch)		/* no sample since the last loss: keep beta */
+		dmin = ca->epoch_min == ~0U ? 0 : ca->epoch_min;
+	ca->epoch_min = ~0U;		/* the next epoch starts here */
+
 	if (dmin && srtt > dmin)	/* also logged when beta is fixed */
 		q1024 = min_t(u64, div_u64((u64)(srtt - dmin) << 10, dmin), 1024);
 	if (beta_fixed)
@@ -409,11 +434,11 @@ static void ab_update_beta(struct sock *sk, struct bictcp *ca)
 
 	if (ab_tr)
 		trace_array_printk(ab_tr, _THIS_IP_,
-				   "ab_loss sport=%u dport=%u state=%u cwnd=%u srtt_us=%u dmin_us=%u q1024=%u b1024=%u\n",
+				   "ab_loss sport=%u dport=%u state=%u cwnd=%u srtt_us=%u dmin_us=%u q1024=%u b1024=%u dlife_us=%u\n",
 				   ntohs(inet_sk(sk)->inet_sport),
 				   ntohs(inet_sk(sk)->inet_dport),
 				   inet_csk(sk)->icsk_ca_state, tcp_snd_cwnd(tp),
-				   srtt, dmin, q1024, ca->b1024);
+				   srtt, dmin, q1024, ca->b1024, ca->delay_min);
 }
 
 static u32 cubictcp_recalc_ssthresh(struct sock *sk)
@@ -539,6 +564,11 @@ static void cubictcp_acked(struct sock *sk, const struct ack_sample *sample)
 	/* Some calls are for duplicates without timetamps */
 	if (sample->rtt_us < 0)
 		return;
+
+	/* cubic_ab: before the discard below, because the queue is shortest right
+	 * after a loss.
+	 */
+	ca->epoch_min = min_t(u32, ca->epoch_min, max_t(u32, sample->rtt_us, 1));
 
 	/* Discard delay samples right after fast recovery */
 	if (ca->epoch_start && (s32)(tcp_jiffies32 - ca->epoch_start) < HZ)
