@@ -10,7 +10,8 @@ LABEL = {"cubic": "CUBIC", "reno": "TCP-SACK", "adapt": "CUBIC (adaptive β)",
          "adaptC": "CUBIC (adaptive C)", "fixC": "CUBIC (cubic_ac, C = 0.4)",
          "fixB": "CUBIC (cubic_ab, fixed β)",
          "adaptO": "CUBIC (adaptive β, true base RTT)",
-         "adaptE": "CUBIC (adaptive β, per-epoch min RTT)"}
+         "adaptE": "CUBIC (adaptive β, per-epoch min RTT)",
+         "adaptD": "CUBIC (adaptive β, queue-emptying cut)"}
 # Deterministic output: same input -> byte-identical file.
 SAVE = {"dpi": 150, "metadata": {"Software": None}}
 

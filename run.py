@@ -18,6 +18,8 @@ Algorithms are logical names; the profile picks the kernel module and parameters
     adaptO -> adapt, but the queueing-delay ratio uses the true base RTT (--rtt) instead
               of each flow's own dMin; adaptE -> adapt with the lowest RTT since the
               flow's previous loss as dMin. Tests of why E3's late flow gets more.
+    adaptD -> beta = the queueing delay's share of the RTT (0.1 .. 0.5), the cut that
+              empties the queue, with each flow's own dMin.
 
 Flow i goes h1 -> h3 (even i) or h2 -> h4 (odd i) on port 5201+i, starts at
 --start[i] seconds and runs until --dur, so all flows end together.
@@ -88,12 +90,14 @@ AC_LINE = re.compile(r"\s(\d+\.\d+): .*?ac_loss sport=(\d+) state=(\d+) cwnd=(\d
 # base RTT. hystart and the initial beta come from the profile.
 KMOD_AB = os.path.join(REPO, "kmod", "cubic_ab")
 AB_ALGOS = {
-    "adapt": {"beta_fixed": 0, "dmin_us": 0, "dmin_epoch": 0},
-    "fixB": {"beta_fixed": None, "dmin_us": 0, "dmin_epoch": 0},
-    "adaptO": {"beta_fixed": 0, "dmin_us": None, "dmin_epoch": 0},
-    "adaptE": {"beta_fixed": 0, "dmin_us": 0, "dmin_epoch": 1},
+    "adapt": {"beta_fixed": 0, "dmin_us": 0, "dmin_epoch": 0, "drain": 0},
+    "fixB": {"beta_fixed": None, "dmin_us": 0, "dmin_epoch": 0, "drain": 0},
+    "adaptO": {"beta_fixed": 0, "dmin_us": None, "dmin_epoch": 0, "drain": 0},
+    "adaptE": {"beta_fixed": 0, "dmin_us": 0, "dmin_epoch": 1, "drain": 0},
+    "adaptD": {"beta_fixed": 0, "dmin_us": 0, "dmin_epoch": 0, "drain": 1},
 }
 AB_B_RANGE = (717, 922)              # paper's beta = 0.3 .. 0.1, as Linux's beta x1024
+AB_B_RANGE_DRAIN = (512, 922)        # adaptD: 0.5 .. 0.1
 AB_TRACE = "/sys/kernel/tracing/instances/cc-ab"
 AB_LINE = re.compile(r"\s(\d+\.\d+): .*?ab_loss sport=(\d+) dport=(\d+) state=(\d+) cwnd=(\d+) "
                      r"srtt_us=(\d+) dmin_us=(\d+) q1024=(\d+) b1024=(\d+) dlife_us=(\d+)")
@@ -472,7 +476,8 @@ def run_rep(a, rep_dir):
                 f.update(losses=len(b), beta_mean=round(b.mean(), 4) if len(b) else None,
                          beta_min=b.min() if len(b) else None,
                          beta_max=b.max() if len(b) else None)
-        lo, hi = [ab["beta_fixed"]] * 2 if ab["beta_fixed"] else AB_B_RANGE
+        lo, hi = ([ab["beta_fixed"]] * 2 if ab["beta_fixed"]
+                  else AB_B_RANGE_DRAIN if ab["drain"] else AB_B_RANGE)
         summary["checks"]["beta_in_range"] = bool(bloss.b1024.between(lo, hi).all())
     with open(os.path.join(rep_dir, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1)

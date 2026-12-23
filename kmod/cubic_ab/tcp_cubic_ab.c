@@ -50,6 +50,14 @@
  *                   sharing a queue see alike
  * delay_min itself is unchanged, so the cubic function and HyStart are too.
  *
+ * drain = 1 replaces the rule: cut by the queue's share of the RTT,
+ *
+ *   beta = (srtt - dMin) / srtt = q / (1 + q),   kept within 0.1 .. 0.5
+ *
+ * so the cut is what empties the queue. The 0.1 .. 0.3 rule cannot do that once the
+ * buffer exceeds about 0.43 x BDP, and then delay_min never sees the base RTT. H-TCP
+ * uses the same ratio, RTTmin / RTTmax (cited in the paper's section 2).
+ *
  * Every loss is logged to the ftrace instance "cc-ab" (one line per
  * ssthresh call) so the harness can record the beta that each flow used.
  */
@@ -127,6 +135,10 @@ MODULE_PARM_DESC(dmin_us, "0: off; >0: use this base RTT (usec) for the queueing
 static int dmin_epoch __read_mostly;
 module_param(dmin_epoch, int, 0644);
 MODULE_PARM_DESC(dmin_epoch, "1: use the lowest RTT since the previous loss for the queueing-delay ratio");
+
+static int drain __read_mostly;
+module_param(drain, int, 0644);
+MODULE_PARM_DESC(drain, "1: beta = the queueing delay's share of the RTT, 0.1 .. 0.5");
 
 static struct trace_array *ab_tr;	/* ftrace instance "cc-ab" */
 
@@ -428,6 +440,9 @@ static void ab_update_beta(struct sock *sk, struct bictcp *ca)
 		q1024 = min_t(u64, div_u64((u64)(srtt - dmin) << 10, dmin), 1024);
 	if (beta_fixed)
 		ca->b1024 = ab_clamp(beta_fixed);
+	else if (drain && dmin)		/* 1 - beta = dMin / srtt */
+		ca->b1024 = clamp_t(u64, div_u64((u64)dmin << 10, max(srtt, 1U)),
+				    AB_B_LO, AB_B_MAX);
 	else if (dmin)			/* keep the current beta until there is a dMin */
 		ca->b1024 = AB_B_MAX - (AB_B_MAX - AB_B_MIN) * q1024 / 1024;
 	ca->bscale = ab_beta_scale(ca->b1024);
