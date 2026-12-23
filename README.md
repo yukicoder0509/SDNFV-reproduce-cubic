@@ -77,6 +77,7 @@ HyStart on and off (`E4-M-fixed` against `E3-M`).
 | `reno` | Reno + SACK (the paper's TCP-SACK) | same |
 | `adapt` | `cubic_ab` module, adaptive β, HyStart off | `cubic_ab` module, adaptive β, HyStart on |
 | `adaptO`, `adaptE` | `adapt` with another dMin: the true base RTT, or the lowest RTT since the last loss | same, HyStart on |
+| `adaptD` | `cubic_ab` with a cut that empties the queue, β = (srtt − dMin) / srtt | same, HyStart on |
 | `fixB` | `cubic_ab` with β pinned to 0.2 (`beta_fixed=819`), HyStart off | same, pinned to β ≈ 0.3 (`717`), HyStart on |
 | `adaptC` | `cubic_ac` module, adaptive C, β = 0.2, HyStart off | `cubic_ac` module, adaptive C, β ≈ 0.3, HyStart on |
 | `fixC` | `cubic_ac` with C pinned to 0.4, β = 0.2, HyStart off | same, β ≈ 0.3, HyStart on |
@@ -116,6 +117,12 @@ untouched. `bloss.csv` records the value used (`dmin_us`) and the flow's own dMi
   doesn't know. If a wrong dMin is the cause, the late flow's advantage must go away.
 - `adaptE` (`dmin_epoch=1`): the lowest RTT since the flow's previous loss, which flows
   that share a queue see alike.
+
+`adaptD` (`drain=1`, E6) keeps each flow's own dMin and changes the rule instead:
+β = (srtt − dMin) / srtt = q / (1 + q), kept within 0.1–0.5. That cut is the queue's share
+of the RTT, so it empties the queue. `adapt` stops at 0.3, which leaves a queue once the
+buffer exceeds about 0.43 × BDP, and then a late flow never sees the base RTT. H-TCP uses the
+same ratio (RTTmin / RTTmax; the paper's section 2 cites it).
 
 ### One setting
 
@@ -244,7 +251,7 @@ their difference, and Welch's t-test p-value. It also writes the `beta_*.png` fi
 `docs/figures/`.
 
 `analysis/report_figs.py` draws the report's figures (`report_*.png`; run `analyze.py`
-first) and prints, for E3 and E5, the late flow's share and the queueing delay over the last
+first) and prints, for E3, E5 and E6, the late flow's share and the queueing delay over the last
 200 s (400–600 s), and the catch-up time: seconds after joining until the late flow has 80%
 of the first flow's throughput over 30 s.
 
