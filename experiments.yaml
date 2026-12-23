@@ -12,6 +12,9 @@
 #   adaptO adapt with q computed from the true base RTT (the rtt value) instead of each
 #          flow's dMin; adaptE: from the lowest RTT since the flow's previous loss.
 #          Not in the plan (計畫外新增), see E5.
+#   adaptD adaptive beta with a cut that empties the queue: beta = (srtt - dMin) / srtt,
+#          0.1 .. 0.5. Not in the plan (計畫外新增), see E6. The ratio is H-TCP's
+#          (RTTmin / RTTmax, cited in the paper's section 2); the 0.1 floor is adapt's.
 #   fixB   cubic_ab with beta pinned to the profile's beta: must behave like cubic (V-AB-P)
 #   adaptC adaptive-C module (kmod/cubic_ac), with the profile's beta and hystart.
 #          Not in the plan (計畫外新增). C = 0.6 - 0.4 * min(q, 1) at every loss, with
@@ -227,3 +230,66 @@ experiments:
     rtt: [10, 40, 80]
     buf: [0.1]
     dur: 120
+
+  # --- 8. E6: a cut that empties the queue (計畫外新增) -----------------------
+  # Section 3.6: a smaller beta converges more slowly. adapt's 0.3 cap leaves a queue at
+  # 1 x BDP (2 BDP x 0.7 = 1.4 BDP in flight after a loss), so a late flow never sees the
+  # base RTT. Written down before the runs:
+  #   E6       with adaptD the late flow's dMin falls to about the base RTT, so the late /
+  #            first throughput ratio returns to about 1; queueing delay is below fixed
+  #            beta's; utilization stays within a few points.
+  #   E6-util  at 0.1 x BDP adaptD keeps adapt's gain (both cut about 10%).
+  #   E6-reno  Reno gets no smaller a share than against adapt.
+  # Compare with E3 (1 x and 0.25 x BDP), E1 (0.1 x BDP) and E2 at the same settings.
+  - id: E6-P
+    profile: P
+    algos: ["adaptD,adaptD"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [1.0]
+    dur: 600
+  - id: E6-M
+    profile: M
+    algos: ["adaptD,adaptD"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [1.0]
+    dur: 600
+  - id: E6-util-P
+    profile: P
+    algos: ["adaptD,adaptD"]
+    rtt: [10, 40, 80]
+    buf: [0.1]
+    dur: 120
+  - id: E6-util-M
+    profile: M
+    algos: ["adaptD,adaptD"]
+    rtt: [10, 40, 80]
+    buf: [0.1]
+    dur: 120
+  - id: E6-reno-P
+    profile: P
+    algos: ["adaptD,reno"]
+    rtt: [10, 40, 80]
+    buf: [0.25, 1.0]
+    dur: 120
+  - id: E6-reno-M
+    profile: M
+    algos: ["adaptD,reno"]
+    rtt: [10, 40, 80]
+    buf: [0.25, 1.0]
+    dur: 120
+  - id: E6-b025-P         # E3's 0.25 x BDP half
+    profile: P
+    algos: ["adaptD,adaptD"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [0.25]
+    dur: 600
+  - id: E6-b025-M
+    profile: M
+    algos: ["adaptD,adaptD"]
+    start: [0, 30]
+    rtt: [82, 246]
+    buf: [0.25]
+    dur: 600
